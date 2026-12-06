@@ -1,0 +1,31 @@
+name: Release readiness
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-readiness-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+      - name: Validate package metadata
+        run: cargo metadata --locked --format-version 1 --no-deps > /dev/null
+      - name: Validate package contents
+        run: cargo package --list --workspace --all-features --locked
+      - name: Dry-run registry packaging
+        run: cargo publish --dry-run --workspace --all-features --locked
