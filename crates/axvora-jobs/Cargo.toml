@@ -1,0 +1,36 @@
+[package]
+name = "axvora-jobs"
+version.workspace = true
+repository = "https://github.com/axvora-rs/messaging"
+documentation = "https://docs.rs/axvora-jobs"
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+rust-version.workspace = true
+description = "Background job contracts, durable queues, retry policy, and cron scheduling for AXVORA."
+
+[dependencies]
+async-trait.workspace = true
+axvora-tenancy = { workspace = true }
+cronexpr.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio = { workspace = true }
+tokio-util = { workspace = true, features = ["rt"] }
+uuid.workspace = true
+
+[features]
+default = []
+sqlite = ["dep:sqlx", "sqlx/sqlite"]
+postgres = ["dep:sqlx", "sqlx/postgres"]
+mysql = ["dep:sqlx", "sqlx/mysql"]
+
+[dev-dependencies]
+sqlx = { workspace = true, features = ["sqlite", "runtime-tokio"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

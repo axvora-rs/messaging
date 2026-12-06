@@ -1,0 +1,35 @@
+[package]
+name = "axvora-messaging"
+version.workspace = true
+repository = "https://github.com/axvora-rs/messaging"
+documentation = "https://docs.rs/axvora-messaging"
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+rust-version.workspace = true
+description = "Transactional outbox and idempotent inbox contracts for AXVORA."
+
+[dependencies]
+axvora-tenancy = { workspace = true }
+async-trait.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+redis = { version = "0.27", optional = true, default-features = false, features = ["tokio-comp", "connection-manager", "streams"] }
+sqlx = { workspace = true, optional = true }
+thiserror.workspace = true
+uuid.workspace = true
+
+[features]
+default = []
+sqlite = ["dep:sqlx", "sqlx/sqlite"]
+postgres = ["dep:sqlx", "sqlx/postgres"]
+mysql = ["dep:sqlx", "sqlx/mysql"]
+redis = ["dep:redis"]
+
+[dev-dependencies]
+tokio.workspace = true
+sqlx = { workspace = true, features = ["sqlite", "runtime-tokio"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: axvora-rs/identity
+          ref: main
+          path: .ecosystem/identity
+          persist-credentials: false
+      - name: Configure unpublished tenancy dependency
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<'EOF'
+          [patch.crates-io]
+          axvora-tenancy = { path = ".ecosystem/identity/crates/axvora-tenancy" }
+          EOF
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all -- --check
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - name: Audit dependencies
+        run: cargo audit
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.22.3 --locked
+      - name: Check dependency licenses
+        run: cargo deny check licenses
+      - run: cargo check --workspace --all-targets
+      - run: cargo check --workspace --all-targets --all-features
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-features --lib -- -D warnings
+      - run: cargo test --workspace --all-features
+      - run: cargo doc --workspace --all-features --no-deps
+      - run: cargo package --workspace --allow-dirty
+      - name: Verify provider feature combinations
+        run: |
+          cargo check -p axvora-jobs --features sqlite
+          cargo check -p axvora-jobs --features postgres
+          cargo check -p axvora-jobs --features mysql
+          cargo check -p axvora-messaging --features sqlite
+          cargo check -p axvora-messaging --features postgres
+          cargo check -p axvora-messaging --features mysql
+          cargo check -p axvora-messaging --features redis
+      - name: Install MSRV toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # action pinned
+        with:
+          toolchain: 1.94.0
+      - name: Check minimum supported Rust version
+        run: cargo +1.94.0 check --workspace --all-targets --all-features --locked
