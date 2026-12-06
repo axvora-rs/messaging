@@ -11,7 +11,7 @@ rust-version = "1.94"
 
 [workspace.dependencies]
 async-trait = "0.1"
-axvora-tenancy = { version = "0.1", default-features = false }
+axvora-tenancy = { version = "0.1", git = "https://github.com/axvora-rs/identity", branch = "main", default-features = false }
 cronexpr = "2.0"
 jiff = { version = "1.1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
