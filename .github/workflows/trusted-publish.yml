@@ -1,0 +1,47 @@
+name: Trusted crates.io publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Crate to publish from this repository
+        required: true
+        type: choice
+        options:
+          - axvora-jobs
+          - axvora-messaging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io-publish-${{ inputs.package }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PACKAGE: ${{ inputs.package }}
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Validate package metadata
+        run: |
+          cargo metadata --locked --format-version 1 --no-deps |
+            jq -e --arg package "$PACKAGE" \
+              '.packages | any(.name == $package and (.publish == null or (.publish | length > 0)))' > /dev/null
+      - name: Dry-run package upload
+        run: cargo publish --dry-run --package "$PACKAGE" --locked
+      - name: Authenticate with crates.io Trusted Publishing
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish package
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --package "$PACKAGE" --locked
