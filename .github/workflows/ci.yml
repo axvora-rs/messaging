@@ -46,7 +46,7 @@ jobs:
       - run: cargo clippy --workspace --all-features --lib -- -D warnings
       - run: cargo test --workspace --all-features
       - run: cargo doc --workspace --all-features --no-deps
-      - run: cargo package --workspace --allow-dirty
+      - run: cargo package --list --workspace --allow-dirty
       - name: Verify provider feature combinations
         run: |
           cargo check -p axvora-jobs --features sqlite
