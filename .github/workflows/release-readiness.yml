@@ -2,6 +2,14 @@ name: Release readiness
 
 on:
   workflow_dispatch:
+    inputs:
+      package:
+        description: AXVORA crate to validate
+        required: true
+        type: choice
+        options:
+          - axvora-jobs
+          - axvora-messaging
 
 permissions:
   contents: read
@@ -17,6 +25,8 @@ env:
 jobs:
   package:
     runs-on: ubuntu-latest
+    env:
+      PACKAGE: ${{ inputs.package }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -24,8 +34,11 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all -- --check
       - name: Validate package metadata
-        run: cargo metadata --locked --format-version 1 --no-deps > /dev/null
+        run: |
+          cargo metadata --locked --format-version 1 --no-deps |
+            jq -e --arg package "$PACKAGE" \
+              '.packages | any(.name == $package and (.publish == null or (.publish | length > 0)))' > /dev/null
       - name: Validate package contents
-        run: cargo package --list --workspace --all-features --locked
+        run: cargo package --list --package "$PACKAGE" --all-features --locked
       - name: Dry-run registry packaging
-        run: cargo publish --dry-run --workspace --all-features --locked
+        run: cargo publish --dry-run --package "$PACKAGE" --all-features --locked
