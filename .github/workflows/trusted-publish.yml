@@ -40,7 +40,7 @@ jobs:
     with:
       package: ${{ inputs.package }}
       toolchain: stable
-      publish-branch: main
+      publish-branch: master
 
   release-audit:
     runs-on: ubuntu-latest
