@@ -1,0 +1,57 @@
+name: Trusted crates.io publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Crate to publish from this repository
+        required: true
+        type: choice
+        options:
+          - axvora-jobs
+          - axvora-messaging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io-publish-${{ inputs.package }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: axvora-rs/.github/.github/workflows/rust-ci.yml@1b77a24820c6422886ab6f172a6f4c836a6367ed
+    with:
+      toolchain: stable
+      msrv: '1.94.0'
+      package-verify: true
+      package: ${{ inputs.package }}
+      package-args: '--all-features'
+      clippy-all-features-targets: '--lib'
+      feature-checks: |
+        [{"package": "axvora-jobs", "features": "sqlite"}, {"package": "axvora-jobs", "features": "postgres"}, {"package": "axvora-jobs", "features": "mysql"}, {"package": "axvora-messaging", "features": "sqlite"}, {"package": "axvora-messaging", "features": "postgres"}, {"package": "axvora-messaging", "features": "mysql"}, {"package": "axvora-messaging", "features": "redis"}]
+
+  publish:
+    needs: [verify, release-audit]
+    permissions:
+      contents: read
+      id-token: write
+    uses: axvora-rs/.github/.github/workflows/rust-publish.yml@1b77a24820c6422886ab6f172a6f4c836a6367ed
+    with:
+      package: ${{ inputs.package }}
+      toolchain: stable
+      publish-branch: main
+
+  release-audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: dtolnay/rust-toolchain@8fb61af69707f5f85ec8c197f40cb6180e027d91
+      - name: Strict dependency audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit --deny warnings

@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 5 * * 1'
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: axvora-rs/.github/.github/workflows/rust-ci.yml@1b77a24820c6422886ab6f172a6f4c836a6367ed
+    with:
+      toolchain: stable
+      msrv: '1.94.0'
+      clippy-all-features-targets: '--lib'
+      feature-checks: |
+        [{"package": "axvora-jobs", "features": "sqlite"}, {"package": "axvora-jobs", "features": "postgres"}, {"package": "axvora-jobs", "features": "mysql"}, {"package": "axvora-messaging", "features": "sqlite"}, {"package": "axvora-messaging", "features": "postgres"}, {"package": "axvora-messaging", "features": "mysql"}, {"package": "axvora-messaging", "features": "redis"}]
+
+  release-audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: dtolnay/rust-toolchain@8fb61af69707f5f85ec8c197f40cb6180e027d91
+      - name: Strict dependency audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit --deny warnings
+
+  release-package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: dtolnay/rust-toolchain@8fb61af69707f5f85ec8c197f40cb6180e027d91
+      - name: Verify every publishable package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import json
+          import subprocess
+
+          metadata = json.loads(subprocess.check_output([
+              "cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"
+          ]))
+          members = set(metadata["workspace_members"])
+          packages = [p["name"] for p in metadata["packages"]
+                      if p["id"] in members and p["publish"] != []]
+          if packages:
+              command = ["cargo", "package", "--locked", "--all-features"]
+              for package in packages:
+                  command.extend(["-p", package])
+              subprocess.run(command, check=True)
+          PYTHON
