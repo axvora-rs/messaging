@@ -1,0 +1,26 @@
+name: Release readiness
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: AXVORA crate to validate
+        required: true
+        type: choice
+        options:
+          - axvora-jobs
+          - axvora-messaging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-readiness-${{ github.workflow }}-${{ github.ref }}-${{ inputs.package }}
+  cancel-in-progress: true
+
+jobs:
+  readiness:
+    uses: axvora-rs/.github/.github/workflows/rust-release-readiness.yml@1b77a24820c6422886ab6f172a6f4c836a6367ed
+    with:
+      package: ${{ inputs.package }}
+      toolchain: stable

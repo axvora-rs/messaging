@@ -1,0 +1,145 @@
+name: Provider conformance
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provider: postgres
+            port: '5432'
+            health: pg_isready -h 127.0.0.1 -U axvora -d axvora
+            image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+          - provider: mysql
+            port: '3306'
+            health: mysqladmin ping -h127.0.0.1 --silent
+            image: mysql@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+          - provider: mariadb
+            port: '3306'
+            health: mariadb-admin ping -h127.0.0.1 --silent
+            image: mariadb@sha256:221c31c85c2243416cd7067326bc803694243bcf1d1edd3e655bee3e3124a476
+          - provider: redis
+            port: '6379'
+            health: redis-cli ping
+            image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    env:
+      PROVIDER: ${{ matrix.provider }}
+    services:
+      provider:
+        image: ${{ matrix.image }}
+        ports:
+          - '127.0.0.1::${{ matrix.port }}'
+        env:
+          POSTGRES_USER: axvora
+          POSTGRES_PASSWORD: axvora_ci_only
+          POSTGRES_DB: axvora
+          MYSQL_ROOT_PASSWORD: axvora_ci_root_only
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: axvora
+          MYSQL_USER: axvora
+          MYSQL_PASSWORD: axvora_ci_only
+          MARIADB_ROOT_PASSWORD: axvora_ci_root_only
+          MARIADB_ROOT_HOST: '%'
+          MARIADB_DATABASE: axvora
+          MARIADB_USER: axvora
+          MARIADB_PASSWORD: axvora_ci_only
+        options: >-
+          --health-cmd "${{ matrix.health }}"
+          --health-interval 5s --health-timeout 5s
+          --health-retries 30 --health-start-period 30s
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal
+      - name: Validate isolated dependency resolution
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo +stable metadata --locked --format-version 1 >/dev/null
+      - name: Run disposable provider conformance tests
+        shell: bash
+        env:
+          PORT: ${{ job.services.provider.ports[format('{0}', matrix.port)] }}
+        run: |
+          set -euo pipefail
+          [[ "$PORT" =~ ^[0-9]+$ ]]
+          case "$PROVIDER" in
+            postgres)
+              feature=postgres
+              export AXVORA_TEST_POSTGRES_URL="postgres://axvora:axvora_ci_only@127.0.0.1:${PORT}/axvora"
+              ;;
+            mysql|mariadb)
+              feature=mysql
+              export AXVORA_TEST_MYSQL_URL="mysql://axvora:axvora_ci_only@127.0.0.1:${PORT}/axvora"
+              if [[ "$PROVIDER" == mariadb ]]; then
+                export AXVORA_TEST_MARIADB_URL="mariadb://axvora:axvora_ci_only@127.0.0.1:${PORT}/axvora"
+              fi
+              ;;
+            redis)
+              feature=redis
+              export AXVORA_TEST_REDIS_URL="redis://127.0.0.1:$PORT"
+              ;;
+            *) exit 1 ;;
+          esac
+
+          run_test() {
+            local test=$1
+            shift
+            local log
+            log=$(mktemp)
+            if ! cargo +stable test --locked "$@" -- --ignored --test-threads=1 --exact "$test" >"$log" 2>&1; then
+              cat "$log"
+              rm "$log"
+              return 1
+            fi
+            cat "$log"
+            if ! grep -Fqx "test $test ... ok" "$log" ||
+              ! grep -Fq "test result: ok. 1 passed; 0 failed; 0 ignored;" "$log"; then
+              echo "Expected exactly one successful test named $test" >&2
+              rm "$log"
+              return 1
+            fi
+            rm "$log"
+          }
+
+          case "$PROVIDER" in
+            postgres) : "${AXVORA_TEST_POSTGRES_URL:?}" ;;
+            mysql|mariadb) : "${AXVORA_TEST_MYSQL_URL:?}" ;;
+            redis) : "${AXVORA_TEST_REDIS_URL:?}" ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$PROVIDER" == redis ]]; then
+            run_test redis_streams_live_publish_consume_ack_dlq_and_replay \
+              -p axvora-messaging --features redis --test redis_live
+          else
+            prefix=$feature
+            run_test "${prefix}_unique_key_lifecycle_on_live_provider" \
+              -p axvora-jobs --features "$feature" --test live_providers
+            run_test "${prefix}_tenant_isolation" \
+              -p axvora-jobs --features "$feature" --test tenant_providers
+            run_test "${prefix}_messaging_install_on_live_provider" \
+              -p axvora-messaging --features "$feature" --test live_providers
+            run_test "${prefix}_tenant_isolation" \
+              -p axvora-messaging --features "$feature" --test tenant_providers
+            if [[ "$feature" == mysql ]]; then
+              # This test creates and drops uniquely named databases on the disposable server.
+              AXVORA_TEST_MYSQL_URL="mysql://root:axvora_ci_root_only@127.0.0.1:${PORT}/axvora" \
+                run_test mysql_version_one_upgrade_and_interrupted_ddl \
+                  -p axvora-messaging --features mysql --test mysql_schema_migration
+            fi
+          fi

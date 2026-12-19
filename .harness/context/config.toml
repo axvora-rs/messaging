@@ -1,0 +1,113 @@
+schema = 1
+project = "AXVORA"
+
+[engine]
+version = "1.0.0"
+local_first = true
+deterministic_first = true
+allow_remote_llm = false
+
+[context.profiles.architecture_review]
+retrieval_tokens = 12000
+source_tokens = 6000
+docs_tokens = 4500
+skill_tokens = 1000
+map_lod = 2
+
+[context.profiles.balanced]
+retrieval_tokens = 8000
+source_tokens = 4500
+docs_tokens = 2000
+skill_tokens = 1000
+map_lod = 2
+
+[context.profiles.deep]
+retrieval_tokens = 16000
+source_tokens = 10000
+docs_tokens = 3500
+skill_tokens = 1500
+map_lod = 3
+
+[context.profiles.minimal]
+retrieval_tokens = 2000
+source_tokens = 1200
+docs_tokens = 500
+skill_tokens = 300
+map_lod = 1
+
+[context.profiles.recovery]
+retrieval_tokens = 4000
+source_tokens = 2000
+docs_tokens = 1000
+skill_tokens = 500
+map_lod = 1
+
+[context.profiles.security_review]
+retrieval_tokens = 12000
+source_tokens = 7000
+docs_tokens = 3000
+skill_tokens = 1200
+map_lod = 2
+
+[graph]
+provider = "graphify"
+graph_path = "graphify-out/graph.json"
+allow_model_inference = false
+max_subgraph_nodes = 40
+max_subgraph_edges = 80
+provenance_required = true
+
+[indexing]
+index_dir = ".harness/context/index"
+cache_dir = ".harness/context/cache"
+incremental = true
+hash_algorithm = "sha256"
+use_git_diff = true
+stale_threshold_secs = 86400
+excludes = [
+    "target/**",
+    ".git/**",
+    ".harness/evidence/**",
+    "graphify-out/**",
+    "*.lock",
+    "assets/branding/*.png",
+    "assets/branding/*.svg",
+]
+
+[repomap]
+maps_dir = ".harness/context/maps"
+pagerank_damping = 0.85
+default_lod = 2
+
+[repomap.budgets]
+lod_0_tokens = 600
+lod_1_tokens = 1800
+lod_2_tokens = 4500
+lod_3_tokens = 9000
+
+[rtk]
+enabled = true
+command_path = "rtk"
+raw_evidence_dir = ".harness/evidence/raw_commands"
+compress_cargo = true
+compress_git = true
+compress_test = true
+compress_docker = true
+preserve_errors = true
+preserve_stack_traces = true
+
+[skills]
+progressive_disclosure = true
+max_active_skills = 3
+skills_dir = ".agents/skills"
+
+[memory]
+memory_dir = ".harness/context/memory"
+retention_days = 90
+max_entries_per_scope = 100
+auto_compact_on_handoff = true
+
+[analytics]
+metrics_dir = ".harness/context/metrics"
+track_token_usage = true
+record_per_task = true

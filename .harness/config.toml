@@ -1,0 +1,17 @@
+schema = 1
+project = "AXVORA"
+
+[execution]
+default_timeout_secs = 1800
+max_attempts = 3
+lease_secs = 3600
+max_tasks_per_session = 20
+lock_timeout_ms = 10000
+stale_lock_secs = 300
+worktree_root = "../.axvora-worktrees"
+
+[evidence]
+retention_days = 90
+output_tail_lines = 80
+
+[agents]
