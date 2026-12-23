@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   readiness:
-    uses: axvora-rs/.github/.github/workflows/rust-release-readiness.yml@1b77a24820c6422886ab6f172a6f4c836a6367ed
+    uses: axvora-rs/.github/.github/workflows/rust-release-readiness.yml@bdce2434e6f1d485c8f1291835976a9c86bb1f97
     with:
       package: ${{ inputs.package }}
       toolchain: stable

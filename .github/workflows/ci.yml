@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   verify:
-    uses: axvora-rs/.github/.github/workflows/rust-ci.yml@1b77a24820c6422886ab6f172a6f4c836a6367ed
+    uses: axvora-rs/.github/.github/workflows/rust-ci.yml@bdce2434e6f1d485c8f1291835976a9c86bb1f97
     with:
       toolchain: stable
       msrv: '1.94.0'
