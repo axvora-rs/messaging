@@ -33,3 +33,5 @@
 **/.harness/context/memory/
 **/.harness/context/metrics/
 **/.harness/context/evaluations/
+__pycache__/
+*.pyc
