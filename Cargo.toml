@@ -11,7 +11,7 @@ rust-version = "1.94"
 
 [workspace.dependencies]
 async-trait = "0.1"
-axvora-tenancy = { version = "0.2.1", git = "https://github.com/axvora-rs/identity", rev = "51179a2ada2c8ed1b9ddc0b44e79778978840d29", default-features = false }
+axvora-tenancy = { version = "0.2.1", git = "https://github.com/axvora-rs/identity", rev = "23ddc27c95d5558048d5e13354f9cf7508adcce7", default-features = false }
 cronexpr = "2.0"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { version = "1.1", features = ["serde"] }
