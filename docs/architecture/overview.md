@@ -19,7 +19,7 @@ One Cargo workspace with two members (see [../../Cargo.toml](../../Cargo.toml)):
 Workspace facts:
 
 - Edition 2024, `rust-version` 1.94, license Apache-2.0, workspace package
-  version `0.0.2`.
+  version `0.2.1`.
 - `unsafe_code = "forbid"` and clippy `unwrap_used`/`expect_used`/`dbg_macro`
   warnings at workspace level.
 - No default features. Every provider backend is opt-in and is compiled

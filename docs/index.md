@@ -114,9 +114,10 @@ Unreleased content, linked on the `master` branch (DA-N4):
 - No `operations/`, `validation/`, or `guides/` documents exist in this wave.
   The migration plan for this repository (section 4.9) creates only the files
   listed above.
-- The documentation checker validates relative links and reachability; it does
-  not validate anchors, and cross-repository links are not checked (DA-V2).
+- The documentation checker validates relative links, Markdown heading
+  anchors, and reachability; HTML `id`/`name` anchors are not validated, and
+  cross-repository links are not checked (DA-V2).
 
 ## Release
 
-- [Version policy](version-policy.md) - declared release line and pinning guidance; ecosystem version sources are under reconciliation.
+- [Version policy](version-policy.md) - authoritative release line (`0.2.1`, maintainer decision 2026-12-23) and pinning guidance.
