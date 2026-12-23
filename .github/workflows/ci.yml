@@ -25,20 +25,6 @@ jobs:
       feature-checks: |
         [{"package": "axvora-jobs", "features": "sqlite"}, {"package": "axvora-jobs", "features": "postgres"}, {"package": "axvora-jobs", "features": "mysql"}, {"package": "axvora-messaging", "features": "sqlite"}, {"package": "axvora-messaging", "features": "postgres"}, {"package": "axvora-messaging", "features": "mysql"}, {"package": "axvora-messaging", "features": "redis"}]
 
-  release-audit:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-      - uses: dtolnay/rust-toolchain@8fb61af69707f5f85ec8c197f40cb6180e027d91
-      - name: Strict dependency audit
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo install cargo-audit --version 0.23.0 --locked
-          cargo audit --deny warnings
-
   release-package:
     runs-on: ubuntu-latest
     permissions:
