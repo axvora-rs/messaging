@@ -71,6 +71,10 @@ node_modules/**
 **/node_modules/**
 .next/**
 **/.next/**
+note.md
+**/note.md
+s.md
+**/s.md
 EOF
 
 : >"$ALLOW"
