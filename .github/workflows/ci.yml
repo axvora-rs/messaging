@@ -50,19 +50,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PYTHON'
-          import json
-          import subprocess
-
-          metadata = json.loads(subprocess.check_output([
-              "cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"
-          ]))
-          members = set(metadata["workspace_members"])
-          packages = [p["name"] for p in metadata["packages"]
-                      if p["id"] in members and p["publish"] != []]
-          if packages:
-              command = ["cargo", "package", "--locked", "--all-features"]
-              for package in packages:
-                  command.extend(["-p", package])
-              subprocess.run(command, check=True)
-          PYTHON
+          mapfile -t packages < <(
+            cargo metadata --locked --no-deps --format-version 1 | jq -r '
+              . as $root
+              | .packages[]
+              | select(.id as $id | any($root.workspace_members[]; . == $id))
+              | select(.publish != [])
+              | .name
+            '
+          )
+          if [[ ${#packages[@]} -gt 0 ]]; then
+            cmd=(cargo package --locked --all-features)
+            for package in "${packages[@]}"; do
+              cmd+=(-p "$package")
+            done
+            "${cmd[@]}"
+          fi

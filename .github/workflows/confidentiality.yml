@@ -1,0 +1,11 @@
+name: Confidentiality
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  confidentiality:
+    uses: axvora-rs/.github/.github/workflows/confidentiality.yml@master

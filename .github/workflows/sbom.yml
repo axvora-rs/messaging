@@ -23,41 +23,27 @@ jobs:
         run: |
           set -euo pipefail
           cargo metadata --locked --all-features --format-version 1 > /dev/null
+          before_pkgs=$(cargo metadata --locked --format-version 1 | jq -c '[.packages[] | [.name,.version,.source]] | sort')
           lock_snapshot=$(mktemp "${RUNNER_TEMP:-/tmp}/axvora-sbom-lock.XXXXXX")
           cp Cargo.lock "$lock_snapshot"
           trap 'cp "$lock_snapshot" Cargo.lock; rm -f "$lock_snapshot"' EXIT
           cargo cyclonedx --all --all-features --target all --format json --spec-version 1.5 --override-filename bom
-          python3 - "$lock_snapshot" <<'PYTHON'
-          import json
-          import sys
-          import tomllib
-          from pathlib import Path
-
-          before = tomllib.loads(Path(sys.argv[1]).read_text())
-          after = tomllib.loads(Path("Cargo.lock").read_text())
-          unused = []
-          for lock in (before, after):
-              patch = lock.get("patch", {})
-              unused.append({json.dumps(item, sort_keys=True) for item in patch.pop("unused", [])})
-              if not patch:
-                  lock.pop("patch", None)
-          if before != after or not unused[1].issubset(unused[0]):
-              raise SystemExit("SBOM generation changed the resolved dependency graph")
-          PYTHON
+          after_pkgs=$(cargo metadata --format-version 1 | jq -c '[.packages[] | [.name,.version,.source]] | sort')
+          if [[ "$before_pkgs" != "$after_pkgs" ]]; then
+            echo "SBOM generation changed the resolved dependency graph" >&2
+            exit 1
+          fi
           cp "$lock_snapshot" Cargo.lock
           git diff --exit-code -- Cargo.lock
-          python3 - <<'PYTHON'
-          import json
-          from pathlib import Path
-
-          files = list(Path(".").rglob("bom.json"))
-          if not files:
-              raise SystemExit("No SBOM files generated")
-          for path in files:
-              document = json.loads(path.read_text())
-              if document.get("bomFormat") != "CycloneDX" or not document.get("components"):
-                  raise SystemExit(f"Invalid SBOM: {path}")
-          PYTHON
+          mapfile -t bom_files < <(find . -name bom.json -not -path '*/target/*' -not -path '*/.git/*')
+          if [[ ${#bom_files[@]} -eq 0 ]]; then
+            echo "No SBOM files generated" >&2
+            exit 1
+          fi
+          for path in "${bom_files[@]}"; do
+            jq -e '.bomFormat == "CycloneDX" and (.components | type == "array") and (.components | length) > 0' "$path" >/dev/null \
+              || { echo "Invalid SBOM: $path" >&2; exit 1; }
+          done
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

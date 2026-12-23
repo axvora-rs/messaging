@@ -1,0 +1,44 @@
+# Approved public roots. New root paths require explicit review.
+.githooks/**
+.github/**
+.gitignore
+.publication-allowlist
+AGENTS.md
+CHANGELOG.md
+Cargo.lock
+Cargo.toml
+LICENSE
+README.md
+SECURITY.md
+crates/**
+deny.toml
+docs/**
+tools/confidentiality/**
+
+# Hard-deny local/private data even under approved roots.
+deny **/.harness/learning/**
+deny **/.harness/context/tasks/**
+deny **/.harness/private/**
+deny **/.harness/evidence/**
+deny **/*.bak
+deny **/.codex/**
+deny **/.claude/**
+deny **/.cursor/**
+deny **/.env
+deny **/.env.*
+deny **/private-keys/**
+deny **/dumps/**
+deny **/backups/**
+deny **/logs/**
+
+# Explicit reproducible harness configuration fixtures.
+.harness/config.toml
+.harness/context/config.toml
+.harness/quality-gates.toml
+.harness/requirements.toml
+.harness/skill-lock.json
+deny **/.harness/state.json
+deny **/.harness/tasks.json
+deny **/.harness/blockers.json
+deny **/.harness/lessons.json
+deny **/.harness/handoff.md

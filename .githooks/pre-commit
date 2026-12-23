@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+ROOT=$(git rev-parse --show-toplevel)
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "confidentiality hook blocked: install Gitleaks v8.30.1 or later" >&2
+  exit 2
+fi
+(
+  cd "$ROOT"
+  gitleaks git --pre-commit --staged --redact --exit-code 1
+)
+
+# Prefer axvora-eng (canonical), then local shell checker (no Python).
+if command -v axvora-eng >/dev/null 2>&1; then
+  axvora-eng --root "$ROOT" confidentiality check --staged
+elif [ -f "$ROOT/tools/confidentiality/check_publication.sh" ]; then
+  sh "$ROOT/tools/confidentiality/check_publication.sh" "$ROOT" --staged
+elif [ -f "$ROOT/../tools/axvora-eng/Cargo.toml" ]; then
+  cargo run --offline --quiet --manifest-path "$ROOT/../tools/axvora-eng/Cargo.toml" -- \
+    --root "$ROOT" confidentiality check --staged
+elif [ -f "$ROOT/tools/axvora-eng/Cargo.toml" ]; then
+  cargo run --offline --quiet --manifest-path "$ROOT/tools/axvora-eng/Cargo.toml" -- \
+    --root "$ROOT" confidentiality check --staged
+else
+  echo "confidentiality hook blocked: install axvora-eng or tools/confidentiality/check_publication.sh" >&2
+  exit 2
+fi

@@ -35,3 +35,29 @@
 **/.harness/context/evaluations/
 __pycache__/
 *.pyc
+
+# AXVORA confidentiality: local-only data and backups
+**/.codex/
+**/.claude/
+**/.cursor/
+**/.harness/private/
+**/.harness/learning/
+**/.harness/context/tasks/
+**/.harness/evidence/
+**/.harness/context/memory/
+**/.harness/context/metrics/
+**/*.bak
+**/.env
+**/.env.*
+!**/.env.example
+**/private-keys/
+**/dumps/
+**/backups/
+**/logs/
+
+# Generated harness state is local-only.
+**/.harness/state.json
+**/.harness/tasks.json
+**/.harness/blockers.json
+**/.harness/lessons.json
+**/.harness/handoff.md
