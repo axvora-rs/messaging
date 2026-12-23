@@ -17,7 +17,7 @@
 
 Transactional messaging, durable job queues, scheduling, and outbox/inbox contracts for AXVORA.
 
-## Install (pin 0.2.1 explicitly)
+## Install
 
 ```toml
 [dependencies]
@@ -26,21 +26,10 @@ axvora-messaging = "0.2.1"  # features: sqlite, postgres, mysql, redis
 ```
 
 Requires Rust 1.94 or newer. Pre-1.0: APIs may change between minor releases.
-The authoritative ecosystem line is `0.2.1`; pin it explicitly — a bare
-`cargo add` resolves the historical `0.2.0` artifact, a premature release kept
-only for transparency. Until `0.2.1` is published (publication requires
-separate authorization), pin the Git revision. This checkout's history carries
-the local `v0.0.1` tag; see [CHANGELOG.md](CHANGELOG.md) and the
-[version policy](https://github.com/axvora-rs/axvora/blob/master/docs/version-policy.md)
-(branch `master`, unreleased).
 
 Durable job queues support retries, leasing, cancellation, progress reporting,
 tenant isolation, and priority ordering. `Job::with_priority` accepts
 `0..=255`; higher values are claimed first.
-
-## Local ecosystem build
-
-From the ecosystem root, Cargo patches the git-pinned tenancy package to the local `identity` repository for cross-repository development. Database provider features remain opt-in.
 
 ## Verification
 
