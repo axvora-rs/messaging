@@ -84,7 +84,7 @@ dependencies = [
 [[package]]
 name = "axvora-tenancy"
 version = "0.2.1"
-source = "git+https://github.com/axvora-rs/identity?rev=75d1d57ea8341068e399f4bd774efbdac5e36d44#75d1d57ea8341068e399f4bd774efbdac5e36d44"
+source = "git+https://github.com/axvora-rs/identity?rev=b607cbb61dcc3936a8065572364012fd3ce7335e#b607cbb61dcc3936a8065572364012fd3ce7335e"
 dependencies = [
  "serde",
  "serde_json",
