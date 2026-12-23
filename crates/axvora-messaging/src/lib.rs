@@ -901,14 +901,6 @@ pub enum MessagingError {
     InvalidTraceContext,
     #[error("message tenant does not match the authorized tenant")]
     TenantMismatch,
-    #[error("saga `{0}` is unknown")]
-    UnknownSaga(Uuid),
-    #[error("saga instance does not match the provided definition")]
-    SagaDefinitionMismatch,
-    #[error("saga `{0}` was modified concurrently")]
-    SagaConflict(Uuid),
-    #[error("saga payload does not match the instance payload")]
-    SagaPayloadMismatch,
     /// The persisted messaging schema version is not understood by this adapter.
     #[error("stored messaging schema version is not supported")]
     SchemaMismatch,
@@ -928,7 +920,7 @@ pub enum MessagingError {
 }
 
 impl MessagingError {
-    fn redacted_summary(&self) -> String {
+    pub(crate) fn redacted_summary(&self) -> String {
         match self {
             Self::Publish(_) => "publish failed".to_owned(),
             Self::Storage { operation, .. } => format!("{operation} failed"),
@@ -936,10 +928,6 @@ impl MessagingError {
             Self::DuplicateMessage(_) => "message already exists".to_owned(),
             Self::InvalidTraceContext => "trace context is invalid".to_owned(),
             Self::TenantMismatch => "message tenant does not match".to_owned(),
-            Self::UnknownSaga(_) => "saga is unknown".to_owned(),
-            Self::SagaDefinitionMismatch => "saga definition does not match".to_owned(),
-            Self::SagaConflict(_) => "saga was modified concurrently".to_owned(),
-            Self::SagaPayloadMismatch => "saga payload does not match".to_owned(),
             Self::SchemaMismatch => "stored messaging schema is unsupported".to_owned(),
             Self::UnsupportedOperation(operation) => format!("{operation} is unsupported"),
         }

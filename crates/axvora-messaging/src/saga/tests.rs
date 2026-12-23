@@ -311,7 +311,7 @@ async fn resume_with_a_different_payload_is_rejected() {
     let mismatched = SagaRequest::new(serde_json::json!({ "order": 2 })).with_id(request.id);
     assert!(matches!(
         run_saga(&saga, &store, mismatched).await,
-        Err(MessagingError::SagaPayloadMismatch)
+        Err(SagaError::SagaPayloadMismatch)
     ));
 }
 
@@ -345,7 +345,7 @@ async fn stale_save_is_rejected_by_the_store() {
     second.revision += 1;
     assert!(matches!(
         store.save(&second).await,
-        Err(MessagingError::SagaConflict(id)) if id == request.id
+        Err(SagaError::SagaConflict(id)) if id == request.id
     ));
 }
 
@@ -358,21 +358,21 @@ struct RacingStore {
 
 #[async_trait]
 impl SagaStore for RacingStore {
-    async fn create(&self, instance: SagaInstance) -> Result<(), MessagingError> {
+    async fn create(&self, instance: SagaInstance) -> Result<(), SagaError> {
         self.inner.create(instance).await
     }
 
-    async fn load(&self, id: Uuid) -> Result<Option<SagaInstance>, MessagingError> {
+    async fn load(&self, id: Uuid) -> Result<Option<SagaInstance>, SagaError> {
         let loaded = self.inner.load(id).await?;
         self.barrier.wait().await;
         Ok(loaded)
     }
 
-    async fn save(&self, instance: &SagaInstance) -> Result<(), MessagingError> {
+    async fn save(&self, instance: &SagaInstance) -> Result<(), SagaError> {
         self.inner.save(instance).await
     }
 
-    async fn incomplete(&self, limit: usize) -> Result<Vec<SagaInstance>, MessagingError> {
+    async fn incomplete(&self, limit: usize) -> Result<Vec<SagaInstance>, SagaError> {
         self.inner.incomplete(limit).await
     }
 }
@@ -420,7 +420,7 @@ async fn concurrent_runs_of_one_saga_execute_each_step_once() {
     assert_eq!(
         results
             .iter()
-            .filter(|result| matches!(result, Err(MessagingError::SagaConflict(_))))
+            .filter(|result| matches!(result, Err(SagaError::SagaConflict(_))))
             .count(),
         1
     );
@@ -470,7 +470,7 @@ async fn resume_fails_closed_on_tenant_or_definition_mismatch() {
         .with_tenant("globex");
     assert!(matches!(
         run_saga(&saga, &store, mismatched_tenant).await,
-        Err(MessagingError::TenantMismatch)
+        Err(SagaError::Messaging(MessagingError::TenantMismatch))
     ));
 
     let mismatched_definition = SagaRequest::new(serde_json::json!({}))
@@ -478,7 +478,7 @@ async fn resume_fails_closed_on_tenant_or_definition_mismatch() {
         .with_tenant("acme");
     assert!(matches!(
         run_saga(&other, &store, mismatched_definition).await,
-        Err(MessagingError::SagaDefinitionMismatch)
+        Err(SagaError::SagaDefinitionMismatch)
     ));
 }
 

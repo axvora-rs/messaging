@@ -163,7 +163,9 @@ the last recorded step. Steps execute at least once (an action may repeat after
 a crash between its side effect and the progress write), so actions must be
 idempotent keyed by saga and step identifiers. `SagaStore::save` is a
 compare-and-swap on the instance revision, so concurrent writers cannot both
-persist.
+persist. Saga APIs return `SagaError` (unknown saga, definition/payload
+mismatch, conflict, or wrapped `MessagingError`); `MessagingError` itself
+keeps the 0.2.0 variant set.
 
 ## Persistence model
 

@@ -3,7 +3,7 @@ use jiff::Timestamp;
 use crate::MessagingError;
 
 use super::{
-    SagaDefinition, SagaInstance, SagaOutcome, SagaRequest, SagaState, SagaStepContext,
+    SagaDefinition, SagaError, SagaInstance, SagaOutcome, SagaRequest, SagaState, SagaStepContext,
     SagaStepState, SagaStore,
 };
 
@@ -22,7 +22,7 @@ pub async fn run_saga(
     definition: &SagaDefinition,
     store: &dyn SagaStore,
     request: SagaRequest,
-) -> Result<SagaOutcome, MessagingError> {
+) -> Result<SagaOutcome, SagaError> {
     let mut instance = match store.load(request.id).await? {
         Some(instance) => {
             validate_instance(definition, &instance, &request)?;
@@ -104,11 +104,11 @@ pub async fn run_saga(
     Ok(SagaOutcome::Completed)
 }
 
-async fn persist(store: &dyn SagaStore, instance: &mut SagaInstance) -> Result<(), MessagingError> {
+async fn persist(store: &dyn SagaStore, instance: &mut SagaInstance) -> Result<(), SagaError> {
     instance.revision = instance
         .revision
         .checked_add(1)
-        .ok_or(MessagingError::SagaConflict(instance.id))?;
+        .ok_or(SagaError::SagaConflict(instance.id))?;
     store.save(instance).await
 }
 
@@ -116,7 +116,7 @@ async fn compensate(
     definition: &SagaDefinition,
     store: &dyn SagaStore,
     instance: &mut SagaInstance,
-) -> Result<SagaOutcome, MessagingError> {
+) -> Result<SagaOutcome, SagaError> {
     if instance.state != SagaState::Compensating {
         instance.state = SagaState::Compensating;
         instance.updated_at = Timestamp::now();
@@ -179,12 +179,12 @@ fn validate_instance(
     definition: &SagaDefinition,
     instance: &SagaInstance,
     request: &SagaRequest,
-) -> Result<(), MessagingError> {
+) -> Result<(), SagaError> {
     if instance.definition != definition.name() || instance.tenant != request.tenant {
         return Err(if instance.tenant != request.tenant {
-            MessagingError::TenantMismatch
+            SagaError::Messaging(MessagingError::TenantMismatch)
         } else {
-            MessagingError::SagaDefinitionMismatch
+            SagaError::SagaDefinitionMismatch
         });
     }
     let expected = definition.step_names();
@@ -195,10 +195,10 @@ fn validate_instance(
             .zip(expected)
             .any(|(record, name)| record.name != name)
     {
-        return Err(MessagingError::SagaDefinitionMismatch);
+        return Err(SagaError::SagaDefinitionMismatch);
     }
     if instance.payload_digest != super::model::payload_digest(&request.payload) {
-        return Err(MessagingError::SagaPayloadMismatch);
+        return Err(SagaError::SagaPayloadMismatch);
     }
     Ok(())
 }

@@ -15,11 +15,13 @@
 //! summaries so operators can observe and retry a stuck compensation.
 
 mod action;
+mod error;
 mod executor;
 mod model;
 mod store;
 
 pub use action::{SagaAction, SagaDefinition, SagaStep};
+pub use error::SagaError;
 pub use executor::run_saga;
 pub use model::{
     SagaInstance, SagaOutcome, SagaRequest, SagaState, SagaStepContext, SagaStepRecord,
