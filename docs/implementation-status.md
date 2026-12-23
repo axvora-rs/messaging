@@ -1,0 +1,58 @@
+# Messaging implementation status
+
+**Scope:** the `messaging` capability in this workspace: `axvora-jobs`
+(background jobs, durable queues, retry policy, cron scheduling) and
+`axvora-messaging` (outbox/inbox/dead-letter contracts, saga orchestration,
+SQL stores, Redis Streams transport).
+**Snapshot date:** 2026-12-23.
+**Authority:** this file tracks lifecycle status only (DA-K2, DA-I3). Source
+code, tests and manifests remain authoritative for behavior (DA-K3); where they
+disagree, the code wins and the discrepancy is reported, not hidden (DA-K4).
+Statuses describe this snapshot, not a guarantee (DA-K5).
+
+## Status vocabulary
+
+- **Implementation** (DA-K2): `planned`, `partial`, `implemented`, `deprecated`,
+  `removed`.
+- **Verification** (DA-K2): `unverified`, `partially verified`, `verified`.
+  `verified` is reserved for tests executed in the session that produced this
+  snapshot. No test suite was executed for this document, so no row is
+  `verified`; a row is `partially verified` when at least one non-ignored test
+  exercises part of the capability, and `unverified` when only `#[ignore]`d
+  live tests exist.
+
+## Capability status
+
+| Capability | Implementation | Verification | Evidence | Source |
+|---|---|---|---|---|
+| Outbox contracts and in-memory store (`Outbox`, `TenantOutbox`, `MemoryOutbox`) | implemented | partially verified | `outbox_publishes_and_marks_messages`, `failed_publish_keeps_message_pending_with_attempt_count`, `tenant_outbox_assigns_and_validates_event_ownership` (src tests) | [../crates/axvora-messaging/src/lib.rs](../crates/axvora-messaging/src/lib.rs), [../crates/axvora-messaging/src/lib_tests.rs](../crates/axvora-messaging/src/lib_tests.rs) |
+| Inbox contracts and in-memory store (`Inbox`, `TenantInbox`, `MemoryInbox`) | implemented | partially verified | `inbox_suppresses_duplicate_delivery`, `failed_handler_remains_retryable`, `tenant_inbox_deduplicates_within_tenant_only`, `tenant_consumer_rejects_mismatched_event_and_deduplicates_per_tenant` | [../crates/axvora-messaging/src/lib.rs](../crates/axvora-messaging/src/lib.rs), [../crates/axvora-messaging/src/lib_tests.rs](../crates/axvora-messaging/src/lib_tests.rs) |
+| Dead-letter queue contract and in-memory queue (`DeadLetterQueue`, `MemoryDeadLetterQueue`) | implemented | partially verified | `sql_dead_letters_can_be_listed_and_requeued`; memory path exercised by `relay_retries_outages_then_buries_exhausted_messages` | [../crates/axvora-messaging/src/lib.rs](../crates/axvora-messaging/src/lib.rs), [../crates/axvora-messaging/src/sql/tests.rs](../crates/axvora-messaging/src/sql/tests.rs) |
+| Outbox relay and flush (`relay_once`, `flush_outbox`) with bounded backoff and dead-lettering | implemented | partially verified | `relay_retries_outages_then_buries_exhausted_messages`, `outbox_publishes_and_marks_messages` | [../crates/axvora-messaging/src/lib.rs](../crates/axvora-messaging/src/lib.rs), [../crates/axvora-messaging/src/sql/tests.rs](../crates/axvora-messaging/src/sql/tests.rs) |
+| Publisher seam and W3C trace-context validation | implemented | partially verified | `outbox_accepts_valid_w3c_trace_context_and_rejects_malformed_values` | [../crates/axvora-messaging/src/lib.rs](../crates/axvora-messaging/src/lib.rs), [../crates/axvora-messaging/src/lib_tests.rs](../crates/axvora-messaging/src/lib_tests.rs) |
+| SQL-backed outbox/inbox/dead-letter stores (SQLite, PostgreSQL, MySQL) | implemented | partially verified | `sql_outbox_round_trips_and_respects_retry_schedule`, `sql_inbox_suppresses_duplicates`, `tenant_inbox_deduplicates_per_tenant_and_topic`, `install_records_version_and_is_idempotent`, `install_upgrades_legacy_tables_without_version_record`; SQLite tenant boundary in tests | [../crates/axvora-messaging/src/sql/mod.rs](../crates/axvora-messaging/src/sql/mod.rs), [../crates/axvora-messaging/src/sql/tests.rs](../crates/axvora-messaging/src/sql/tests.rs), [../crates/axvora-messaging/tests/tenant_isolation.rs](../crates/axvora-messaging/tests/tenant_isolation.rs) |
+| MySQL schema migration and interrupted-DDL recovery | implemented | unverified | `mysql_version_one_upgrade_and_interrupted_ddl` is `#[ignore]`d (requires a disposable MySQL server); version-table upgrade logic is covered on SQLite by `install_upgrades_legacy_tables_without_version_record` | [../crates/axvora-messaging/src/sql/mysql_migration.rs](../crates/axvora-messaging/src/sql/mysql_migration.rs), [../crates/axvora-messaging/tests/mysql_schema_migration.rs](../crates/axvora-messaging/tests/mysql_schema_migration.rs) |
+| Redis Streams transport (`RedisStreams`: append, group read, ack, reclaim, dead-letter, replay) | implemented | partially verified | Encoding unit tests `message_round_trips_through_stream_fields`, `optional_fields_may_be_absent` (only encoding is testable without a server); live behavior in `redis_live.rs` is `#[ignore]`d (requires a real Redis server) | [../crates/axvora-messaging/src/redis_streams.rs](../crates/axvora-messaging/src/redis_streams.rs), [../crates/axvora-messaging/tests/redis_live.rs](../crates/axvora-messaging/tests/redis_live.rs) |
+| Saga execution (forward pass, reverse compensation, resume) | implemented | partially verified | `saga_runs_steps_in_order_and_completes`, `failure_compensates_completed_steps_in_reverse`, `compensation_failure_is_observable_and_resumable`, `resume_with_a_different_payload_is_rejected`, `resume_fails_closed_on_tenant_or_definition_mismatch`, `running_a_finished_saga_again_replays_nothing` | [../crates/axvora-messaging/src/saga/executor.rs](../crates/axvora-messaging/src/saga/executor.rs), [../crates/axvora-messaging/src/saga/tests.rs](../crates/axvora-messaging/src/saga/tests.rs) |
+| Saga persistence model and store (`SagaStore`, `MemorySagaStore`, compare-and-swap save) | implemented | partially verified | `stale_save_is_rejected_by_the_store`, `concurrent_runs_of_one_saga_execute_each_step_once`, `saga_instance_round_trips_through_storage_encoding` | [../crates/axvora-messaging/src/saga/store.rs](../crates/axvora-messaging/src/saga/store.rs), [../crates/axvora-messaging/src/saga/model.rs](../crates/axvora-messaging/src/saga/model.rs), [../crates/axvora-messaging/src/saga/tests.rs](../crates/axvora-messaging/src/saga/tests.rs) |
+| Job model and lifecycle (`Job`, `JobState`, `RetryPolicy`, `CronSchedule`) | implemented | partially verified | `retry_backoff_is_bounded`, `cron_schedule_advances`, `cron_schedule_accepts_five_field_expressions`, `cron_schedule_rejects_subminute_schedules`, `exhausted_jobs_fail_terminally` | [../crates/axvora-jobs/src/model.rs](../crates/axvora-jobs/src/model.rs), [../crates/axvora-jobs/src/tests.rs](../crates/axvora-jobs/src/tests.rs) |
+| Job queue contracts and in-memory queue (`JobQueue`, `TenantJobQueue`, `MemoryJobQueue`) | implemented | partially verified | `claim_complete_and_retry_cycle`, `higher_priority_jobs_claim_first`, `tenant_queue_isolates_reads_claims_and_mutations`, `memory_chain_claims_in_order_and_cancels_dependents_on_terminal_failure`, `memory_failed_jobs_can_be_listed_and_replayed` | [../crates/axvora-jobs/src/queue.rs](../crates/axvora-jobs/src/queue.rs), [../crates/axvora-jobs/src/queue/memory.rs](../crates/axvora-jobs/src/queue/memory.rs), [../crates/axvora-jobs/src/tests.rs](../crates/axvora-jobs/src/tests.rs) |
+| Worker (`run_worker`, `process_once`, middleware, progress, cooperative cancellation) | implemented | partially verified | `worker_processes_success_failure_and_unknown_kinds`, `worker_middleware_wraps_handler_in_order`, `claimed_jobs_run_concurrently_within_the_configured_limit`, `cancelling_a_running_job_signals_handler_and_keeps_terminal_state`, `worker_stops_on_shutdown_signal` | [../crates/axvora-jobs/src/worker.rs](../crates/axvora-jobs/src/worker.rs), [../crates/axvora-jobs/src/worker/tests.rs](../crates/axvora-jobs/src/worker/tests.rs) |
+| Scheduler (`Scheduler`, `run_scheduler`, cron cursor and occurrence keys) | implemented | partially verified | `tick_enqueues_once_per_due_occurrence`, `tick_collapses_missed_occurrences_into_latest`, `overlapping_scheduler_instances_dedupe_occurrences`, `occurrence_keys_are_deterministic_and_bounded`, `run_scheduler_stops_on_shutdown` | [../crates/axvora-jobs/src/scheduler.rs](../crates/axvora-jobs/src/scheduler.rs), [../crates/axvora-jobs/src/scheduler_tests.rs](../crates/axvora-jobs/src/scheduler_tests.rs) |
+| SQL-backed job queue (SQLite, PostgreSQL, MySQL) with leasing and install/migration | implemented | partially verified | `claim_lease_and_complete_round_trip`, `expired_leases_are_reclaimed_and_retried`, `stale_attempt_cannot_complete_or_fail_reclaimed_job`, `install_upgrades_version_one_to_current`, `install_refuses_unknown_schema_version`, `sql_concurrent_unique_enqueue_admits_exactly_one` | [../crates/axvora-jobs/src/sql/mod.rs](../crates/axvora-jobs/src/sql/mod.rs), [../crates/axvora-jobs/src/sql/tests.rs](../crates/axvora-jobs/src/sql/tests.rs) |
+| Failure observers (`JobFailureObserver`, `ThrottledFailureObserver`) | implemented | partially verified | `worker_notifies_observer_with_retry_classification`, `worker_marks_exhausted_failure_as_terminal_for_observers`, `throttled_observer_bounds_reports_per_kind_and_error` | [../crates/axvora-jobs/src/failure.rs](../crates/axvora-jobs/src/failure.rs), [../crates/axvora-jobs/src/tests.rs](../crates/axvora-jobs/src/tests.rs) |
+| Tenant isolation across jobs and messages | implemented | partially verified | `tenant_queue_isolates_reads_claims_and_mutations`, `tenant_unique_keys_are_isolated`, `sql_tenant_batch_status_is_invisible_to_other_tenants`, `sql_enqueue_in_for_tenant_rejects_foreign_tenant_job`; SQLite integration tests in both crates | [../crates/axvora-jobs/tests/tenant_isolation.rs](../crates/axvora-jobs/tests/tenant_isolation.rs), [../crates/axvora-messaging/tests/tenant_isolation.rs](../crates/axvora-messaging/tests/tenant_isolation.rs), [security/threat-model.md](security/threat-model.md) |
+| Debug-output redaction (payloads, keys, ids) | implemented | partially verified | `debug_omits_payloads_and_handler_text`, `queue_debug_omits_job_ids_and_keys`, `debug_omits_headers_payload_and_failure_text`, `queue_debug_omits_routing_keys_and_ids` | [../crates/axvora-jobs/tests/debug_privacy.rs](../crates/axvora-jobs/tests/debug_privacy.rs), [../crates/axvora-messaging/tests/debug_privacy.rs](../crates/axvora-messaging/tests/debug_privacy.rs) |
+| Live provider conformance (PostgreSQL, MySQL, Redis) | implemented | unverified | Tests are `#[ignore]`d and require disposable servers (`AXVORA_TEST_POSTGRES_URL`, `AXVORA_TEST_MYSQL_URL`, a real Redis); run by the provider-conformance workflow, not by a plain `cargo test` | [../crates/axvora-jobs/tests/live_providers.rs](../crates/axvora-jobs/tests/live_providers.rs), [../crates/axvora-messaging/tests/live_providers.rs](../crates/axvora-messaging/tests/live_providers.rs), [../.github/workflows/provider-conformance.yml](../.github/workflows/provider-conformance.yml) |
+
+## Limitations of this snapshot
+
+- No build or test command was run to produce this document; the
+  `partially verified` rows reflect the tests that exist in source, not an
+  executed result (DA-V4). Re-run the workspace verification commands in
+  [../README.md](../README.md) to obtain executed evidence.
+- Live PostgreSQL, MySQL, MariaDB and Redis paths remain `unverified` here;
+  they need disposable servers and are `#[ignore]`d by default.
+- Saga persistence in this workspace is in-memory only; `SagaStore` is the
+  trait an application implements for durable storage (see
+  [architecture/overview.md](architecture/overview.md)).
