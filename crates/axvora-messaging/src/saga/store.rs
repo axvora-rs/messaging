@@ -114,6 +114,7 @@ impl SagaStore for MemorySagaStore {
     }
 
     async fn incomplete(&self, limit: usize) -> Result<Vec<SagaInstance>, SagaError> {
+        let limit = validated_incomplete_limit(limit)?;
         let guard = self.read()?;
         let mut instances: Vec<_> = guard
             .values()
@@ -124,4 +125,16 @@ impl SagaStore for MemorySagaStore {
         instances.truncate(limit);
         Ok(instances)
     }
+}
+
+/// Upper bound for incomplete-saga listing. Larger values fail closed.
+pub const MAX_INCOMPLETE_BATCH: usize = 10_000;
+
+fn validated_incomplete_limit(limit: usize) -> Result<usize, SagaError> {
+    if limit == 0 || limit > MAX_INCOMPLETE_BATCH {
+        return Err(SagaError::Messaging(
+            crate::MessagingError::UnsupportedOperation("incomplete saga batch limit out of range"),
+        ));
+    }
+    Ok(limit)
 }

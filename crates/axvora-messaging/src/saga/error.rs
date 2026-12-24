@@ -21,17 +21,3 @@ pub enum SagaError {
     #[error(transparent)]
     Messaging(#[from] MessagingError),
 }
-
-impl SagaError {
-    /// Stable, redacted operator-facing summary (no payloads or tenant values).
-    #[allow(dead_code)] // available for resume/operator paths that persist last_error
-    pub(crate) fn redacted_summary(&self) -> String {
-        match self {
-            Self::UnknownSaga(_) => "saga is unknown".to_owned(),
-            Self::SagaDefinitionMismatch => "saga definition does not match".to_owned(),
-            Self::SagaConflict(_) => "saga was modified concurrently".to_owned(),
-            Self::SagaPayloadMismatch => "saga payload does not match".to_owned(),
-            Self::Messaging(error) => error.redacted_summary(),
-        }
-    }
-}

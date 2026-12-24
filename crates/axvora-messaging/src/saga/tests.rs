@@ -260,6 +260,20 @@ async fn compensation_failure_is_observable_and_resumable() {
             .len(),
         1
     );
+    assert!(matches!(
+        store.incomplete(0).await,
+        Err(SagaError::Messaging(MessagingError::UnsupportedOperation(
+            "incomplete saga batch limit out of range"
+        )))
+    ));
+    assert!(matches!(
+        store
+            .incomplete(MAX_INCOMPLETE_BATCH.saturating_add(1))
+            .await,
+        Err(SagaError::Messaging(MessagingError::UnsupportedOperation(
+            "incomplete saga batch limit out of range"
+        )))
+    ));
 
     reserve_compensation_fails.store(false, Ordering::SeqCst);
     let outcome = run_saga(&saga, &store, request.clone())

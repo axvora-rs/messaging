@@ -9,6 +9,67 @@ fn jobs_protocol_version_is_public_and_current() {
     assert_eq!(super::JOBS_PROTOCOL_VERSION, 5);
 }
 
+#[tokio::test]
+async fn memory_claim_rejects_unbounded_batch_limits() {
+    let queue = MemoryJobQueue::new();
+    assert!(matches!(
+        queue.claim("worker", 0, Duration::from_secs(60)).await,
+        Err(JobError::InvalidJobGroup("claim batch limit out of range"))
+    ));
+    assert!(matches!(
+        queue
+            .claim(
+                "worker",
+                MAX_CLAIM_BATCH.saturating_add(1),
+                Duration::from_secs(60)
+            )
+            .await,
+        Err(JobError::InvalidJobGroup("claim batch limit out of range"))
+    ));
+}
+
+/// Informational timing for memory claim after fail-closed limit validation.
+/// Run: `cargo test -p axvora-jobs timing_memory_claim -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "informational timing: run explicitly with --ignored --nocapture"]
+async fn timing_memory_claim_batch() {
+    use std::time::Instant;
+    let queue = MemoryJobQueue::new();
+    for i in 0..64 {
+        queue
+            .enqueue(Job::new("timing", serde_json::json!({ "i": i })))
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    // warmup
+    let _ = queue
+        .claim("worker", 8, Duration::from_secs(30))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let iterations = 200usize;
+    let started = Instant::now();
+    for _ in 0..iterations {
+        // re-enqueue finished jobs by creating fresh queue each batch would dominate;
+        // measure claim on a filled queue by resetting via new queue periodically.
+        let queue = MemoryJobQueue::new();
+        for i in 0..32 {
+            queue
+                .enqueue(Job::new("timing", serde_json::json!({ "i": i })))
+                .await
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        let _ = queue
+            .claim("worker", 8, Duration::from_secs(30))
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let elapsed = started.elapsed();
+    let per = elapsed / iterations as u32;
+    eprintln!(
+        "timing_memory_claim_batch: iterations={iterations} total={elapsed:?} per_iter={per:?}"
+    );
+}
+
 #[test]
 fn job_trace_context_is_validated_and_preserved() {
     let job = Job::new("trace", serde_json::json!({}))

@@ -47,7 +47,9 @@
 mod dialect;
 
 pub use dialect::SqlDialect;
-pub(crate) use dialect::{millis, parse_state, state_text, storage, timestamp};
+pub(crate) use dialect::{
+    bindable_claim_limit, millis, parse_state, state_text, storage, timestamp,
+};
 
 mod backend;
 

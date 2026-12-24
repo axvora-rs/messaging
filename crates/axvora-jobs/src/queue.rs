@@ -9,6 +9,16 @@ use crate::model::{Job, JobBatchStatus, JobError};
 mod memory;
 pub use memory::MemoryJobQueue;
 
+/// Upper bound for job claim batch sizes. Larger values fail closed.
+pub const MAX_CLAIM_BATCH: usize = 10_000;
+
+pub(crate) fn validated_claim_limit(limit: usize) -> Result<usize, JobError> {
+    if limit == 0 || limit > MAX_CLAIM_BATCH {
+        return Err(JobError::InvalidJobGroup("claim batch limit out of range"));
+    }
+    Ok(limit)
+}
+
 /// Privileged queue contract for trusted platform workers and composition code.
 /// Tenant-owned application work should use [`TenantJobQueue`] for every operation.
 #[async_trait]

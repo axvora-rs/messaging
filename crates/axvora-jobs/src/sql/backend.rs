@@ -28,7 +28,10 @@ macro_rules! sql_job_queue {
     ) => {
         #[cfg(feature = $feature)]
         pub mod $module {
-            use super::{SqlDialect, millis, parse_state, state_text, storage, timestamp};
+            use super::{
+                SqlDialect, bindable_claim_limit, millis, parse_state, state_text, storage,
+                timestamp,
+            };
             use crate::{Job, JobError, JobQueue, JobState, RetryPolicy, TenantJobQueue, validate_trace_context, validate_unique_key};
             use axvora_tenancy::TenantId;
             use async_trait::async_trait;

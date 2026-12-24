@@ -370,6 +370,7 @@ impl JobQueue for MemoryJobQueue {
         limit: usize,
         lease: Duration,
     ) -> Result<Vec<Job>, JobError> {
+        let limit = super::validated_claim_limit(limit)?;
         if lease.as_millis() == 0 {
             return Err(JobError::InvalidLease);
         }
@@ -507,6 +508,7 @@ impl TenantJobQueue for MemoryJobQueue {
         limit: usize,
         lease: Duration,
     ) -> Result<Vec<Job>, JobError> {
+        let limit = super::validated_claim_limit(limit)?;
         if lease.as_millis() == 0 {
             return Err(JobError::InvalidLease);
         }

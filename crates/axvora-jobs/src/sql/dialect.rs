@@ -137,6 +137,12 @@ impl SqlDialect {
     pub(super) const SCHEMA_VERSION: i64 = 6;
 }
 
+/// Validates and converts a claim `limit` for SQL `LIMIT` binding.
+pub(crate) fn bindable_claim_limit(limit: usize) -> Result<i64, JobError> {
+    let limit = crate::queue::validated_claim_limit(limit)?;
+    i64::try_from(limit).map_err(|_| JobError::InvalidJobGroup("claim batch limit out of range"))
+}
+
 pub(crate) fn millis(timestamp: Timestamp) -> i64 {
     timestamp.as_millisecond()
 }

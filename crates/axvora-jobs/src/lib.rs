@@ -24,6 +24,7 @@ pub use failure::{JobFailure, JobFailureObserver, ThrottledFailureObserver};
 pub use model::{CronSchedule, Job, JobBatchStatus, JobError, JobState, RetryPolicy, should_retry};
 #[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
 pub(crate) use model::{validate_trace_context, validate_unique_key};
+pub use queue::MAX_CLAIM_BATCH;
 pub use queue::{JobQueue, MemoryJobQueue, TenantJobQueue};
 pub use scheduler::{RecurringJob, Scheduler, run_scheduler};
 pub use worker::{

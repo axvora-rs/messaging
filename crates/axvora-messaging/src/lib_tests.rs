@@ -1,5 +1,8 @@
 use super::*;
 
+use async_trait::async_trait;
+use uuid::Uuid;
+
 #[test]
 fn messaging_protocol_version_is_public_and_current() {
     assert_eq!(MESSAGING_PROTOCOL_VERSION, 1);
@@ -259,6 +262,45 @@ async fn failed_publish_keeps_message_pending_with_attempt_count() {
     assert_eq!(pending[0].attempts, 1);
     assert_eq!(pending[0].id, id);
     assert_eq!(pending[0].state, DeliveryState::Failed);
+    assert_eq!(
+        pending[0].last_error.as_deref(),
+        Some("publish failed"),
+        "flush_outbox must record a redacted failure summary for operators"
+    );
+}
+
+#[tokio::test]
+async fn pending_rejects_unbounded_batch_limits() {
+    let outbox = MemoryOutbox::new();
+    assert!(matches!(
+        outbox.pending(0).await,
+        Err(MessagingError::UnsupportedOperation(
+            "pending batch limit out of range"
+        ))
+    ));
+    assert!(matches!(
+        outbox.pending(MAX_PENDING_BATCH.saturating_add(1)).await,
+        Err(MessagingError::UnsupportedOperation(
+            "pending batch limit out of range"
+        ))
+    ));
+}
+
+#[test]
+fn outbox_message_blank_tenant_clears_to_none() {
+    assert!(
+        OutboxMessage::new("orders.created", serde_json::json!({}))
+            .with_tenant("")
+            .tenant
+            .is_none()
+    );
+    assert_eq!(
+        OutboxMessage::new("orders.created", serde_json::json!({}))
+            .with_tenant("acme")
+            .tenant
+            .as_deref(),
+        Some("acme")
+    );
 }
 
 #[tokio::test]
@@ -306,4 +348,31 @@ async fn failed_handler_remains_retryable() {
         ConsumeOutcome::Duplicate
     );
     assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+#[ignore = "informational timing"]
+async fn timing_outbox_pending_batch() {
+    use std::time::Instant;
+    let iterations = 200usize;
+    let started = Instant::now();
+    for _ in 0..iterations {
+        let outbox = MemoryOutbox::new();
+        for i in 0..32 {
+            outbox
+                .enqueue(OutboxMessage::new("timing", serde_json::json!({ "i": i })))
+                .await
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        let pending = outbox
+            .pending(8)
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(pending.len(), 8);
+    }
+    let elapsed = started.elapsed();
+    let per = elapsed / iterations as u32;
+    eprintln!(
+        "timing_outbox_pending_batch: iterations={iterations} total={elapsed:?} per_iter={per:?}"
+    );
 }

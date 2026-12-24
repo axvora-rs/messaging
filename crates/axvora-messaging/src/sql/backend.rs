@@ -315,6 +315,7 @@ macro_rules! sql_store {
                 }
 
                 async fn pending(&self, limit: usize) -> Result<Vec<OutboxMessage>, MessagingError> {
+                    let limit = MessagingError::bindable_batch_limit(limit)?;
                     let sql = format!(
                         "SELECT id, topic, payload, tenant, headers, state, attempts, created_at, published_at, next_attempt_at, last_error FROM axvora_outbox WHERE state IN ('pending', 'failed') AND NOT EXISTS (SELECT 1 FROM axvora_dead_letters WHERE axvora_dead_letters.id = axvora_outbox.id) AND (next_attempt_at IS NULL OR next_attempt_at <= {}) ORDER BY created_at LIMIT {}",
                         DIALECT.placeholder(1),
@@ -322,7 +323,7 @@ macro_rules! sql_store {
                     );
                     let rows = sqlx::query(AssertSqlSafe(sql))
                         .bind(millis(Timestamp::now()))
-                        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+                        .bind(limit)
                         .fetch_all(&self.pool)
                         .await
                         .map_err(|source| storage(source, "read pending outbox messages"))?;
@@ -637,12 +638,13 @@ macro_rules! sql_store {
                 }
 
                 async fn list(&self, limit: usize) -> Result<Vec<DeadLetter>, MessagingError> {
+                    let limit = MessagingError::bindable_batch_limit(limit)?;
                     let sql = format!(
                         "SELECT id, topic, payload, tenant, headers, attempts, failure, dead_at FROM axvora_dead_letters ORDER BY dead_at LIMIT {}",
                         DIALECT.placeholder(1)
                     );
                     let rows = sqlx::query(AssertSqlSafe(sql))
-                        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+                        .bind(limit)
                         .fetch_all(&self.pool)
                         .await
                         .map_err(|source| storage(source, "list dead letters"))?;

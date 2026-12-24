@@ -27,7 +27,7 @@ pub use model::{
     SagaInstance, SagaOutcome, SagaRequest, SagaState, SagaStepContext, SagaStepRecord,
     SagaStepState,
 };
-pub use store::{MemorySagaStore, SagaStore};
+pub use store::{MAX_INCOMPLETE_BATCH, MemorySagaStore, SagaStore};
 
 /// Wire compatibility version for persisted saga records.
 ///

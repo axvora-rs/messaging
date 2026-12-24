@@ -51,11 +51,12 @@ macro_rules! tenant_impl {
                         DIALECT.placeholder(4),
                         DIALECT.claim_lock()
                     );
+                    let limit = bindable_claim_limit(limit)?;
                     let ids: Vec<String> = sqlx::query_scalar(AssertSqlSafe(select))
                         .bind(tenant.as_str())
                         .bind(millis(now))
                         .bind(millis(now))
-                        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+                        .bind(limit)
                         .fetch_all(&mut *transaction)
                         .await
                         .map_err(|source| storage(source, "select tenant jobs"))?;
