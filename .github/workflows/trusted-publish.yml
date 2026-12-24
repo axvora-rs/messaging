@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   verify:
-    uses: axvora-rs/.github/.github/workflows/rust-ci.yml@bdce2434e6f1d485c8f1291835976a9c86bb1f97
+    uses: axvora-rs/.github/.github/workflows/rust-ci.yml@e1c61f3c1475001d14a6a359c3cee554fb9b8454
     with:
       toolchain: stable
       msrv: '1.94.0'
@@ -36,7 +36,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: axvora-rs/.github/.github/workflows/rust-publish.yml@bdce2434e6f1d485c8f1291835976a9c86bb1f97
+    uses: axvora-rs/.github/.github/workflows/rust-publish.yml@e1c61f3c1475001d14a6a359c3cee554fb9b8454
     with:
       package: ${{ inputs.package }}
       toolchain: stable
