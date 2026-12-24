@@ -7,22 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Release target
+## [0.2.2] - 2026-12-24
 
-- `0.2.1` - Stabilization & Hardening (supersedes the unpublished `0.0.2`).
-
-### Added
-
-- Saga orchestration (`dd67a0e`)
+Foundation Consolidation & Developer Adoption. Packages remain `axvora-jobs`, `axvora-messaging`.
 
 ### Changed
 
-- Coordinated workspace version bump to `0.0.2` (superseded by the `0.2.1` stabilization release) (`9237179`)
-- Version policy: `0.0.1 -> 0.0.2 -> 0.2.1` is authoritative; the crates.io `0.1.0`/`0.2.0` artifacts are premature and preserved, never yanked.
-
-### Fixed
-
-- Declare sha2 for saga payload digests (`bf625b7`)
+- Coordinated workspace version bump to `0.2.2`.
+- Scheduler tests use deterministic `run_scheduler_with_now` (test-only).
 
 ## [0.0.1] - 2026-12-19
 
@@ -45,5 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 These artifacts predate the corrected version policy. No `v0.1.0` or `v0.2.0` tag exists in this repository, and they are preserved for transparency - never yanked or deleted without explicit maintainer authorization. Their archive `.cargo_vcs_info.json` commits do not exist in this history (see `release/historical-archives.json`).
 
-[Unreleased]: https://github.com/axvora-rs/messaging/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/axvora-rs/messaging/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/axvora-rs/messaging/releases/tag/v0.2.2
 [0.0.1]: https://github.com/axvora-rs/messaging/releases/tag/v0.0.1
