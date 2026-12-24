@@ -1,4 +1,4 @@
-use super::{RecurringJob, Scheduler, occurrence_key, run_scheduler};
+use super::{RecurringJob, Scheduler, occurrence_key, run_scheduler_with_now};
 use crate::{CronSchedule, JobError, JobQueue, MemoryJobQueue, TenantJobQueue};
 use axvora_tenancy::TenantId;
 use jiff::Timestamp;
@@ -40,6 +40,34 @@ async fn tick_enqueues_once_per_due_occurrence() {
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(same_tick, 0);
     assert_eq!(queue.len(), 1);
+}
+
+#[tokio::test]
+async fn tick_at_exact_occurrence_boundary() {
+    let queue = MemoryJobQueue::new();
+    let mut scheduler = Scheduler::new();
+    scheduler.register(recurring("report"), at("2026-01-01T00:00:00Z"));
+
+    let just_before = scheduler
+        .tick(&queue, at("2026-01-01T00:00:59.999Z"))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(just_before, 0);
+    assert_eq!(queue.len(), 0);
+
+    let at_boundary = scheduler
+        .tick(&queue, at("2026-01-01T00:01:00Z"))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(at_boundary, 1);
+    assert_eq!(queue.len(), 1);
+
+    let claimed = queue
+        .claim("worker", 10, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].scheduled_for, Some(at("2026-01-01T00:01:00Z")));
 }
 
 #[tokio::test]
@@ -116,26 +144,50 @@ async fn overlapping_scheduler_instances_dedupe_occurrences() {
 }
 
 #[tokio::test]
+async fn duplicate_unique_key_across_two_schedulers() {
+    let queue = MemoryJobQueue::new();
+    let pinned = recurring("report").with_unique_key("report:singleton");
+    let mut first = Scheduler::new();
+    let mut second = Scheduler::new();
+    first.register(pinned.clone(), at("2026-01-01T00:00:00Z"));
+    second.register(pinned, at("2026-01-01T00:00:00Z"));
+
+    assert_eq!(
+        first
+            .tick(&queue, at("2026-01-01T00:01:00Z"))
+            .await
+            .unwrap_or_else(|error| panic!("{error}")),
+        1
+    );
+    // Second scheduler hits the same pinned unique key (even for a later
+    // occurrence) and must not enqueue a duplicate.
+    assert_eq!(
+        second
+            .tick(&queue, at("2026-01-01T00:02:00Z"))
+            .await
+            .unwrap_or_else(|error| panic!("{error}")),
+        0
+    );
+    assert_eq!(queue.len(), 1);
+}
+
+#[tokio::test]
 async fn run_scheduler_stops_on_shutdown() {
     let queue = std::sync::Arc::new(MemoryJobQueue::new());
-    // Minute-granularity cron: register two minutes in the past so the
-    // first tick deterministically finds a due (collapsed) occurrence.
-    let schedule = CronSchedule::parse("* * * * *").unwrap_or_else(|error| panic!("{error}"));
+    // Injected frozen clock + minute cron: wall-clock load cannot cross a
+    // minute boundary and double-enqueue (the yearly-cron flake workaround).
+    let frozen = at("2026-01-01T00:01:00Z");
     let mut scheduler = Scheduler::new();
-    scheduler.register(
-        RecurringJob::new("pulse", serde_json::json!({}), schedule),
-        Timestamp::now()
-            .checked_sub(jiff::SignedDuration::from_secs(120))
-            .unwrap_or(Timestamp::UNIX_EPOCH),
-    );
+    scheduler.register(recurring("pulse"), at("2026-01-01T00:00:00Z"));
     let (sender, mut receiver) = tokio::sync::watch::channel(false);
     let task_queue = std::sync::Arc::clone(&queue);
     let task = tokio::spawn(async move {
-        run_scheduler(
+        run_scheduler_with_now(
             &*task_queue,
             &mut scheduler,
             Duration::from_millis(5),
             &mut receiver,
+            || frozen,
         )
         .await
     });
@@ -147,6 +199,29 @@ async fn run_scheduler_stops_on_shutdown() {
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(total, 1);
     assert_eq!(queue.len(), 1);
+    // Task has exited: further wall time cannot enqueue more.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(queue.len(), 1);
+}
+
+#[tokio::test]
+async fn run_scheduler_shutdown_before_first_tick() {
+    let queue = MemoryJobQueue::new();
+    let frozen = at("2026-01-01T00:01:00Z");
+    let mut scheduler = Scheduler::new();
+    scheduler.register(recurring("pulse"), at("2026-01-01T00:00:00Z"));
+    let (_sender, mut receiver) = tokio::sync::watch::channel(true);
+    let total = run_scheduler_with_now(
+        &queue,
+        &mut scheduler,
+        Duration::from_millis(5),
+        &mut receiver,
+        || frozen,
+    )
+    .await
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(total, 0);
+    assert_eq!(queue.len(), 0);
 }
 
 #[test]

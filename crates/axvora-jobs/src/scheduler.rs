@@ -220,18 +220,36 @@ impl Default for Scheduler {
 
 /// Runs scheduler ticks until the shutdown flag becomes true. Returns the
 /// total number of jobs enqueued across all ticks.
+///
+/// Uses [`Timestamp::now`] for each tick. Prefer [`run_scheduler_with_now`]
+/// when the caller must inject a deterministic clock (tests, virtual time).
 pub async fn run_scheduler<Q: JobQueue + TenantJobQueue + ?Sized>(
     queue: &Q,
     scheduler: &mut Scheduler,
     interval: Duration,
     shutdown: &mut tokio::sync::watch::Receiver<bool>,
 ) -> Result<usize, JobError> {
+    run_scheduler_with_now(queue, scheduler, interval, shutdown, Timestamp::now).await
+}
+
+/// Like [`run_scheduler`], but each tick reads `now` from the provided clock.
+pub async fn run_scheduler_with_now<Q, N>(
+    queue: &Q,
+    scheduler: &mut Scheduler,
+    interval: Duration,
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+    mut now: N,
+) -> Result<usize, JobError>
+where
+    Q: JobQueue + TenantJobQueue + ?Sized,
+    N: FnMut() -> Timestamp,
+{
     let mut total = 0;
     loop {
         if *shutdown.borrow() {
             break;
         }
-        total += scheduler.tick(queue, Timestamp::now()).await?;
+        total += scheduler.tick(queue, now()).await?;
         tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {

@@ -47,7 +47,7 @@ Workspace facts:
 | `model` | `Job`, `JobState`, `JobBatchStatus`, `RetryPolicy`, `CronSchedule`, `JobError`, `should_retry` |
 | `queue` | `JobQueue`, `TenantJobQueue`, `MemoryJobQueue` |
 | `worker` | `JobHandler`, `JobMiddleware`, `NextJob`, `HandlerRegistry`, `ProgressReporter`, `WorkerConfig`, `WorkerStats`, `process_once`, `run_worker` |
-| `scheduler` | `RecurringJob`, `Scheduler`, `run_scheduler` |
+| `scheduler` | `RecurringJob`, `Scheduler`, `run_scheduler`, `run_scheduler_with_now` |
 | `failure` | `JobFailure`, `JobFailureObserver`, `ThrottledFailureObserver` |
 | `sql` (feature-gated) | SQL-backed `JobQueue`/`TenantJobQueue` per dialect |
 

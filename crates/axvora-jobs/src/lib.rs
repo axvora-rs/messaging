@@ -26,7 +26,7 @@ pub use model::{CronSchedule, Job, JobBatchStatus, JobError, JobState, RetryPoli
 pub(crate) use model::{validate_trace_context, validate_unique_key};
 pub use queue::MAX_CLAIM_BATCH;
 pub use queue::{JobQueue, MemoryJobQueue, TenantJobQueue};
-pub use scheduler::{RecurringJob, Scheduler, run_scheduler};
+pub use scheduler::{RecurringJob, Scheduler, run_scheduler, run_scheduler_with_now};
 pub use worker::{
     HandlerRegistry, JobHandler, JobMiddleware, NextJob, ProgressReporter, WorkerConfig,
     WorkerStats, process_once, run_worker,
