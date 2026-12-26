@@ -139,6 +139,37 @@ impl MemoryJobQueue {
         Ok(())
     }
 
+    fn cancel_claim_in(&self, tenant: Option<&TenantId>, claimed: &Job) -> Result<(), JobError> {
+        let mut jobs = self
+            .jobs
+            .write()
+            .map_err(|_| JobError::storage_message("lock job queue", "job queue lock poisoned"))?;
+        let job = jobs
+            .get_mut(&claimed.id)
+            .filter(|job| tenant.is_none_or(|owner| job.tenant_id.as_ref() == Some(owner)))
+            .ok_or(JobError::UnknownJob(claimed.id))?;
+        if job.state.is_terminal() {
+            return Err(JobError::AlreadyFinished(claimed.id));
+        }
+        if job.state != JobState::Running {
+            return Err(JobError::NotRunning(claimed.id));
+        }
+        if claimed.state != JobState::Running
+            || claimed.tenant_id != job.tenant_id
+            || claimed.attempts != job.attempts
+            || claimed.lease_until != job.lease_until
+            || job
+                .lease_until
+                .is_none_or(|until| until <= Timestamp::now())
+        {
+            return Err(JobError::LeaseLost(claimed.id));
+        }
+        job.state = JobState::Cancelled;
+        job.lease_until = None;
+        Self::cancel_blocked(&mut jobs);
+        Ok(())
+    }
+
     /// A dependency is satisfied only by a succeeded parent owned by the same
     /// tenant scope, so preset cross-tenant links cannot unblock a claim.
     fn dependency_satisfied(jobs: &BTreeMap<Uuid, Job>, job: &Job) -> bool {
@@ -419,6 +450,10 @@ impl JobQueue for MemoryJobQueue {
         self.finish(None, claimed.id, Some(claimed), Some(error.into()))
     }
 
+    async fn cancel_claim(&self, claimed: &Job) -> Result<(), JobError> {
+        self.cancel_claim_in(None, claimed)
+    }
+
     async fn cancel(&self, id: Uuid) -> Result<(), JobError> {
         let mut jobs = self
             .jobs
@@ -576,6 +611,14 @@ impl TenantJobQueue for MemoryJobQueue {
         error: String,
     ) -> Result<(), JobError> {
         self.finish(Some(tenant), claimed.id, Some(claimed), Some(error))
+    }
+
+    async fn cancel_claim_for_tenant(
+        &self,
+        tenant: &TenantId,
+        claimed: &Job,
+    ) -> Result<(), JobError> {
+        self.cancel_claim_in(Some(tenant), claimed)
     }
 
     async fn cancel_for_tenant(&self, tenant: &TenantId, id: Uuid) -> Result<(), JobError> {

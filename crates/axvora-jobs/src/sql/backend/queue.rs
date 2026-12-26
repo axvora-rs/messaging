@@ -299,6 +299,33 @@ macro_rules! queue_impl {
                     Ok(())
                 }
 
+                async fn cancel_claim(&self, claimed: &Job) -> Result<(), JobError> {
+                    if claimed.state != JobState::Running {
+                        return Err(JobError::LeaseLost(claimed.id));
+                    }
+                    let sql = format!(
+                        "UPDATE axvora_jobs SET state = 'cancelled', lease_until = NULL, worker = NULL WHERE id = {} AND state = 'running' AND attempts = {} AND lease_until = {} AND lease_until > {}",
+                        DIALECT.placeholder(1),
+                        DIALECT.placeholder(2),
+                        DIALECT.placeholder(3),
+                        DIALECT.placeholder(4)
+                    );
+                    let result = sqlx::query(AssertSqlSafe(sql))
+                        .bind(claimed.id.to_string())
+                        .bind(i64::from(claimed.attempts))
+                        .bind(claimed.lease_until.map(millis))
+                        .bind(millis(Timestamp::now()))
+                        .execute(&self.pool)
+                        .await
+                        .map_err(|source| storage(source, "cancel claimed job"))?;
+                    if result.rows_affected() == 0 {
+                        self.check_claim(claimed).await?;
+                        return Err(JobError::LeaseLost(claimed.id));
+                    }
+                    self.cancel_blocked_dependents(None).await?;
+                    Ok(())
+                }
+
                 async fn cancel(&self, id: Uuid) -> Result<(), JobError> {
                     let sql = format!(
                         "UPDATE axvora_jobs SET state = 'cancelled', lease_until = NULL, worker = NULL WHERE id = {} AND state NOT IN ('succeeded', 'failed', 'cancelled')",

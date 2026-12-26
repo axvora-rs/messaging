@@ -289,6 +289,42 @@ macro_rules! tenant_impl {
                     Ok(())
                 }
 
+                async fn cancel_claim_for_tenant(
+                    &self,
+                    tenant: &TenantId,
+                    claimed: &Job,
+                ) -> Result<(), JobError> {
+                    if claimed.tenant_id.as_ref() != Some(tenant) {
+                        return Err(JobError::UnknownJob(claimed.id));
+                    }
+                    if claimed.state != JobState::Running {
+                        return Err(JobError::LeaseLost(claimed.id));
+                    }
+                    let sql = format!(
+                        "UPDATE axvora_jobs SET state = 'cancelled', lease_until = NULL, worker = NULL WHERE id = {} AND tenant_id = {} AND state = 'running' AND attempts = {} AND lease_until = {} AND lease_until > {}",
+                        DIALECT.placeholder(1),
+                        DIALECT.placeholder(2),
+                        DIALECT.placeholder(3),
+                        DIALECT.placeholder(4),
+                        DIALECT.placeholder(5)
+                    );
+                    let result = sqlx::query(AssertSqlSafe(sql))
+                        .bind(claimed.id.to_string())
+                        .bind(tenant.as_str())
+                        .bind(i64::from(claimed.attempts))
+                        .bind(claimed.lease_until.map(millis))
+                        .bind(millis(Timestamp::now()))
+                        .execute(&self.pool)
+                        .await
+                        .map_err(|source| storage(source, "cancel claimed tenant job"))?;
+                    if result.rows_affected() == 0 {
+                        self.check_tenant_claim(tenant, claimed).await?;
+                        return Err(JobError::LeaseLost(claimed.id));
+                    }
+                    self.cancel_blocked_dependents(Some(tenant)).await?;
+                    Ok(())
+                }
+
                 async fn cancel_for_tenant(
                     &self,
                     tenant: &TenantId,

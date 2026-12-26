@@ -360,6 +360,9 @@ impl RedisStreams {
         self.ack(stream, group, &entry.id).await
     }
 
+    /// **M-011 (at-least-once):** replay is append then XDEL (non-atomic);
+    /// XDEL failure after append yields duplicate replay.
+    ///
     /// Replays up to `limit` dead letters back into their origin streams and
     /// deletes the replayed dead-letter entries.
     pub async fn replay_dead_letters(

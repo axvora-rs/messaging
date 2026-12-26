@@ -54,7 +54,7 @@ impl RecurringJob {
     }
 
     pub fn with_max_attempts(mut self, max_attempts: u32) -> Self {
-        self.max_attempts = max_attempts.max(1);
+        self.max_attempts = max_attempts.clamp(1, crate::model::MAX_JOB_ATTEMPTS);
         self
     }
 

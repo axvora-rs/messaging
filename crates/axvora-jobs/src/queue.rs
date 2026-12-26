@@ -45,6 +45,25 @@ pub trait JobQueue: Send + Sync {
     ) -> Result<(), JobError> {
         Err(JobError::Unsupported("fenced job failure"))
     }
+    /// Cancels a specific claim after verifying its lease token.
+    ///
+    /// Only the current lease holder may cancel through this method. The
+    /// stored job must still be `Running` with the same attempts and
+    /// `lease_until`, and the lease must not have expired. A stale, forged,
+    /// or expired claim returns `JobError::LeaseLost`.
+    ///
+    /// This method differs from [`Self::cancel`]: the ID-based form is the
+    /// privileged operator path and can cancel a live leased job owned by
+    /// another worker, while the claim-fenced form never does.
+    async fn cancel_claim(&self, _claimed: &Job) -> Result<(), JobError> {
+        Err(JobError::Unsupported("fenced job cancellation"))
+    }
+    /// Cancels a non-terminal job by id, including a live leased `Running`
+    /// job owned by another worker.
+    ///
+    /// This privileged path signals cooperative worker cancellation through
+    /// `is_cancelled`. A worker that only holds a claim must use
+    /// [`Self::cancel_claim`] instead.
     async fn cancel(&self, id: Uuid) -> Result<(), JobError>;
     async fn is_cancelled(&self, id: Uuid) -> Result<bool, JobError>;
     async fn progress(&self, id: Uuid, percent: u8, message: Option<&str>) -> Result<(), JobError> {
@@ -168,6 +187,25 @@ pub trait TenantJobQueue: Send + Sync {
     ) -> Result<(), JobError> {
         Err(JobError::Unsupported("fenced tenant job failure"))
     }
+    /// Cancels a tenant claim after verifying both tenant ownership and lease.
+    ///
+    /// The stored job must still be `Running` for this tenant with the same
+    /// attempts and `lease_until`, and the lease must not have expired. A
+    /// stale, forged, or expired claim returns `JobError::LeaseLost`, and a
+    /// claim presented for another tenant is reported as unknown.
+    ///
+    /// This method differs from [`Self::cancel_for_tenant`]: the ID-based
+    /// form is the privileged tenant-scoped path and can cancel a live leased
+    /// job owned by another worker, while the claim-fenced form never does.
+    async fn cancel_claim_for_tenant(
+        &self,
+        _tenant: &TenantId,
+        _claimed: &Job,
+    ) -> Result<(), JobError> {
+        Err(JobError::Unsupported("fenced tenant job cancellation"))
+    }
+    /// Cancels a non-terminal job by id for the given tenant, including a
+    /// live leased `Running` job owned by another worker.
     async fn cancel_for_tenant(&self, tenant: &TenantId, id: Uuid) -> Result<(), JobError>;
     async fn progress_for_tenant(
         &self,

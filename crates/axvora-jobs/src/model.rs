@@ -22,6 +22,9 @@ impl JobState {
     }
 }
 
+/// Upper bound for configured job attempts to prevent runaway retry loops.
+pub const MAX_JOB_ATTEMPTS: u32 = 10_000;
+
 /// One queued unit of work.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Job {
@@ -113,7 +116,7 @@ impl Job {
     }
 
     pub fn with_max_attempts(mut self, max_attempts: u32) -> Self {
-        self.max_attempts = max_attempts.max(1);
+        self.max_attempts = max_attempts.clamp(1, MAX_JOB_ATTEMPTS);
         self
     }
 

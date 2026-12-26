@@ -1023,3 +1023,236 @@ async fn sql_replay_respects_active_unique_key_and_tenant_scope() {
         1
     );
 }
+
+#[tokio::test]
+async fn live_sql_claim_can_cancel_and_stale_claim_cannot() {
+    let store = store().await;
+    let job = Job::new("cancellable", serde_json::json!({})).with_max_attempts(2);
+    let id = job.id;
+    store
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let first = store
+        .claim("worker-1", 1, Duration::from_millis(1))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(first.len(), 1);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let second = store
+        .claim("worker-2", 1, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].attempts, first[0].attempts + 1);
+    assert!(
+        matches!(store.cancel_claim(&first[0]).await, Err(JobError::LeaseLost(found)) if found == id),
+        "a stale claim must not cancel the reclaimed job"
+    );
+    assert_eq!(
+        store.state_of(id).await.unwrap_or_default(),
+        Some(JobState::Running)
+    );
+    store
+        .cancel_claim(&second[0])
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        store.state_of(id).await.unwrap_or_default(),
+        Some(JobState::Cancelled)
+    );
+    assert!(
+        matches!(store.cancel_claim(&second[0]).await, Err(JobError::AlreadyFinished(found)) if found == id),
+        "a finished job reports AlreadyFinished, not a lease failure"
+    );
+    let mut missing = Job::new("missing", serde_json::json!({}));
+    missing.state = JobState::Running;
+    missing.attempts = 1;
+    missing.lease_until = Some(
+        jiff::Timestamp::now()
+            .saturating_add(jiff::SignedDuration::from_secs(60))
+            .unwrap_or(jiff::Timestamp::MAX),
+    );
+    assert!(
+        matches!(store.cancel_claim(&missing).await, Err(JobError::UnknownJob(found)) if found == missing.id),
+        "a well-formed claim for a missing job is unknown"
+    );
+}
+
+#[tokio::test]
+async fn expired_sql_claim_cannot_cancel() {
+    let store = store().await;
+    let job = Job::new("expiring", serde_json::json!({}));
+    let id = job.id;
+    store
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let claimed = store
+        .claim("worker", 1, Duration::from_millis(1))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(claimed.len(), 1);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    assert!(
+        matches!(store.cancel_claim(&claimed[0]).await, Err(JobError::LeaseLost(found)) if found == id),
+        "an expired lease must not cancel through the fenced path"
+    );
+    assert_eq!(
+        store.state_of(id).await.unwrap_or_default(),
+        Some(JobState::Running)
+    );
+    // The ID-based privileged path still cancels the expired lease.
+    store
+        .cancel(id)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        store.state_of(id).await.unwrap_or_default(),
+        Some(JobState::Cancelled)
+    );
+}
+
+#[tokio::test]
+async fn sql_cancel_claim_cancels_chain_dependents() {
+    let store = store().await;
+    let batch = store
+        .enqueue_chain(vec![
+            Job::new("step-a", serde_json::json!({})),
+            Job::new("step-b", serde_json::json!({})),
+            Job::new("step-c", serde_json::json!({})),
+        ])
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let claimed = store
+        .claim("worker", 10, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(claimed.len(), 1);
+    store
+        .cancel_claim(&claimed[0])
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let status = store
+        .batch_status(batch)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .unwrap_or_else(|| panic!("batch must exist"));
+    assert_eq!(status.cancelled, 3);
+    assert!(status.is_finished());
+}
+
+#[tokio::test]
+async fn sql_tenant_cancel_claim_rejects_wrong_tenant_and_stale_claim() {
+    let store = store().await;
+    let acme = TenantId::new("acme").unwrap_or_else(|error| panic!("{error}"));
+    let globex = TenantId::new("globex").unwrap_or_else(|error| panic!("{error}"));
+    let job = Job::new("tenant-cancellable", serde_json::json!({})).with_max_attempts(2);
+    let id = job.id;
+    store
+        .enqueue_for_tenant(&acme, job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let first = store
+        .claim_for_tenant(&acme, "one", 1, Duration::from_millis(1))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(first.len(), 1);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let current = store
+        .claim_for_tenant(&acme, "two", 1, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(current.len(), 1);
+    assert!(
+        matches!(
+            store.cancel_claim_for_tenant(&globex, &current[0]).await,
+            Err(JobError::UnknownJob(found)) if found == id
+        ),
+        "a claim presented under another tenant is unknown"
+    );
+    assert!(
+        matches!(
+            store.cancel_claim_for_tenant(&acme, &first[0]).await,
+            Err(JobError::LeaseLost(found)) if found == id
+        ),
+        "a stale tenant claim must not cancel the reclaimed job"
+    );
+    assert_eq!(
+        store
+            .get_for_tenant(&acme, id)
+            .await
+            .unwrap_or_default()
+            .map(|job| job.state),
+        Some(JobState::Running)
+    );
+    store
+        .cancel_claim_for_tenant(&acme, &current[0])
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        store
+            .get_for_tenant(&acme, id)
+            .await
+            .unwrap_or_default()
+            .map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
+}
+
+#[tokio::test]
+async fn sql_id_cancel_still_cancels_a_live_lease() {
+    let store = store().await;
+    let job = Job::new("live-lease", serde_json::json!({}));
+    let id = job.id;
+    store
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let _claimed = store
+        .claim("worker", 1, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    store
+        .cancel(id)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        store.state_of(id).await.unwrap_or_default(),
+        Some(JobState::Cancelled)
+    );
+}
+
+#[tokio::test]
+async fn sql_forged_attempt_cannot_cancel_another_workers_claim() {
+    let store = store().await;
+    let job = Job::new("live-lease", serde_json::json!({}));
+    let id = job.id;
+    store
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let claimed = store
+        .claim("worker-1", 1, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(claimed.len(), 1);
+    let mut forged = claimed[0].clone();
+    forged.attempts = forged.attempts.saturating_add(1);
+    assert!(
+        matches!(store.cancel_claim(&forged).await, Err(JobError::LeaseLost(found)) if found == id),
+        "a claim with a different attempt number must not cancel"
+    );
+    assert_eq!(
+        store.state_of(id).await.unwrap_or_default(),
+        Some(JobState::Running)
+    );
+    store
+        .cancel_claim(&claimed[0])
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        store.state_of(id).await.unwrap_or_default(),
+        Some(JobState::Cancelled)
+    );
+}

@@ -33,10 +33,12 @@ pub use types::{
 
 use axvora_tenancy::TenantId;
 
-/// Delivers every pending outbox message once.
+/// Attempts to publish pending outbox messages (at-least-once).
 ///
 /// A failed publish leaves the message pending and increments its attempt
-/// counter so operators can observe retries. Published messages are marked.
+/// counter so operators can observe retries. A successful publish is followed
+/// by publisher ack and outbox mark-published; a crash between those steps may
+/// redeliver the same message, so consumers must be idempotent.
 pub async fn flush_outbox(
     outbox: &dyn Outbox,
     publisher: &dyn Publisher,

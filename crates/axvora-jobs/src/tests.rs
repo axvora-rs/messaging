@@ -236,6 +236,14 @@ async fn tenant_priority_claiming_is_scoped() {
     assert_eq!(claimed[1].kind, "low");
 }
 
+#[test]
+fn max_attempts_are_bounded() {
+    let job = Job::new("x", serde_json::json!({})).with_max_attempts(u32::MAX);
+    assert_eq!(job.max_attempts, 10_000);
+    let zero = Job::new("x", serde_json::json!({})).with_max_attempts(0);
+    assert_eq!(zero.max_attempts, 1);
+}
+
 #[tokio::test]
 async fn claim_complete_and_retry_cycle() {
     let queue = MemoryJobQueue::new();
@@ -1047,4 +1055,294 @@ impl JobMiddleware for ConditionalMiddleware {
             Ok(())
         }
     }
+}
+
+#[tokio::test]
+async fn live_claim_can_cancel_and_stale_claim_cannot() {
+    let queue = MemoryJobQueue::new();
+    let job = Job::new("cancellable", serde_json::json!({})).with_max_attempts(2);
+    let id = job.id;
+    queue
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let first = queue
+        .claim("one", 1, Duration::from_millis(1))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .remove(0);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let current = queue
+        .claim("two", 1, Duration::from_secs(30))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .remove(0);
+    assert!(
+        matches!(queue.cancel_claim(&first).await, Err(JobError::LeaseLost(found)) if found == id),
+        "a stale claim must not cancel the reclaimed job"
+    );
+    assert_eq!(queue.get(id).map(|job| job.state), Some(JobState::Running));
+    queue
+        .cancel_claim(&current)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let cancelled = queue.get(id).unwrap_or_else(|| panic!("missing job"));
+    assert_eq!(cancelled.state, JobState::Cancelled);
+    assert_eq!(cancelled.lease_until, None);
+    assert!(
+        matches!(queue.cancel_claim(&current).await, Err(JobError::AlreadyFinished(found)) if found == id),
+        "a finished job reports AlreadyFinished, not a lease failure"
+    );
+}
+
+#[tokio::test]
+async fn expired_claim_cannot_cancel() {
+    let queue = MemoryJobQueue::new();
+    let job = Job::new("expiring", serde_json::json!({}));
+    let id = job.id;
+    queue
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let claimed = queue
+        .claim("worker", 1, Duration::from_millis(1))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .remove(0);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    assert!(
+        matches!(queue.cancel_claim(&claimed).await, Err(JobError::LeaseLost(found)) if found == id),
+        "an expired lease must not cancel through the fenced path"
+    );
+    // The ID-based privileged path still cancels the expired lease.
+    queue
+        .cancel(id)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        queue.get(id).map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
+}
+
+#[tokio::test]
+async fn cancel_claim_cancels_blocked_dependents() {
+    let queue = MemoryJobQueue::new();
+    let first = Job::new("step-a", serde_json::json!({}));
+    let second = Job::new("step-b", serde_json::json!({}));
+    let third = Job::new("step-c", serde_json::json!({}));
+    let (first_id, second_id, third_id) = (first.id, second.id, third.id);
+    let batch = queue
+        .enqueue_chain(vec![first, second, third])
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let claimed = queue
+        .claim("worker", 10, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].id, first_id);
+    queue
+        .cancel_claim(&claimed[0])
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        queue.get(first_id).map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
+    assert_eq!(
+        queue.get(second_id).map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
+    assert_eq!(
+        queue.get(third_id).map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
+    let status = queue
+        .batch_status(batch)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .unwrap_or_else(|| panic!("batch must exist"));
+    assert_eq!(status.cancelled, 3);
+}
+
+#[tokio::test]
+async fn tenant_cancel_claim_rejects_wrong_tenant_and_stale_claim() {
+    let queue = MemoryJobQueue::new();
+    let acme = axvora_tenancy::TenantId::new("acme").unwrap_or_else(|error| panic!("{error}"));
+    let globex = axvora_tenancy::TenantId::new("globex").unwrap_or_else(|error| panic!("{error}"));
+    let job = Job::new("tenant-cancellable", serde_json::json!({})).with_max_attempts(2);
+    let id = job.id;
+    queue
+        .enqueue_for_tenant(&acme, job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let first = queue
+        .claim_for_tenant(&acme, "one", 1, Duration::from_millis(1))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .remove(0);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let current = queue
+        .claim_for_tenant(&acme, "two", 1, Duration::from_secs(30))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .remove(0);
+    assert!(
+        matches!(
+            queue
+                .cancel_claim_for_tenant(&globex, &current)
+                .await,
+            Err(JobError::UnknownJob(found)) if found == id
+        ),
+        "a claim presented under another tenant is unknown"
+    );
+    assert!(
+        matches!(
+            queue
+                .cancel_claim_for_tenant(&acme, &first)
+                .await,
+            Err(JobError::LeaseLost(found)) if found == id
+        ),
+        "a stale tenant claim must not cancel the reclaimed job"
+    );
+    assert_eq!(
+        queue
+            .get_for_tenant(&acme, id)
+            .await
+            .unwrap_or_default()
+            .map(|job| job.state),
+        Some(JobState::Running)
+    );
+    queue
+        .cancel_claim_for_tenant(&acme, &current)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        queue
+            .get_for_tenant(&acme, id)
+            .await
+            .unwrap_or_default()
+            .map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
+}
+
+#[tokio::test]
+async fn id_cancel_still_cancels_a_live_lease() {
+    let queue = MemoryJobQueue::new();
+    let job = Job::new("live-lease", serde_json::json!({}));
+    let id = job.id;
+    queue
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let _claimed = queue
+        .claim("worker", 1, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    queue
+        .cancel(id)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        queue.get(id).map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
+}
+
+#[tokio::test]
+async fn forged_attempt_cannot_cancel_another_workers_claim() {
+    let queue = MemoryJobQueue::new();
+    let job = Job::new("live-lease", serde_json::json!({}));
+    let id = job.id;
+    queue
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let claimed = queue
+        .claim("worker-1", 1, Duration::from_secs(60))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .remove(0);
+    let mut forged = claimed.clone();
+    forged.attempts = forged.attempts.saturating_add(1);
+    assert!(
+        matches!(queue.cancel_claim(&forged).await, Err(JobError::LeaseLost(found)) if found == id),
+        "a claim with a different attempt number must not cancel"
+    );
+    assert_eq!(queue.get(id).map(|job| job.state), Some(JobState::Running));
+    queue
+        .cancel_claim(&claimed)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        queue.get(id).map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
+}
+
+#[tokio::test]
+async fn cancel_claim_reports_unknown_and_non_running_claims() {
+    let queue = MemoryJobQueue::new();
+    let mut missing = Job::new("missing", serde_json::json!({}));
+    missing.state = JobState::Running;
+    missing.attempts = 1;
+    missing.lease_until = Some(
+        Timestamp::now()
+            .saturating_add(SignedDuration::from_secs(60))
+            .unwrap_or(Timestamp::MAX),
+    );
+    assert!(
+        matches!(queue.cancel_claim(&missing).await, Err(JobError::UnknownJob(found)) if found == missing.id)
+    );
+    let pending = Job::new("pending", serde_json::json!({}));
+    queue
+        .enqueue(pending.clone())
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        matches!(queue.cancel_claim(&pending).await, Err(JobError::NotRunning(found)) if found == pending.id)
+    );
+}
+
+#[tokio::test]
+async fn concurrent_cancel_claim_only_the_live_lease_wins() {
+    // Two workers hold successive leases on the same job. Both race to
+    // cancel through the fenced path; exactly one (the live lease) may
+    // succeed, and the other must observe LeaseLost.
+    let queue = std::sync::Arc::new(MemoryJobQueue::new());
+    let job = Job::new("raced", serde_json::json!({})).with_max_attempts(3);
+    let id = job.id;
+    queue
+        .enqueue(job)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let first = queue
+        .claim("one", 1, Duration::from_millis(1))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .remove(0);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let current = queue
+        .claim("two", 1, Duration::from_secs(30))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+        .remove(0);
+    let stale_queue = std::sync::Arc::clone(&queue);
+    let stale = tokio::spawn(async move { stale_queue.cancel_claim(&first).await });
+    let live_queue = std::sync::Arc::clone(&queue);
+    let live = tokio::spawn(async move { live_queue.cancel_claim(&current).await });
+    let (stale_result, live_result) = tokio::join!(stale, live);
+    let stale_result = stale_result.unwrap_or_else(|error| panic!("{error}"));
+    let live_result = live_result.unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        matches!(stale_result, Err(JobError::LeaseLost(found)) if found == id),
+        "stale claim must lose the race"
+    );
+    live_result.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        queue.get(id).map(|job| job.state),
+        Some(JobState::Cancelled)
+    );
 }
