@@ -45,7 +45,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "axvora-jobs"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-trait",
  "axvora-tenancy",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "axvora-messaging"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-trait",
  "axvora-tenancy",
@@ -83,8 +83,8 @@ dependencies = [
 
 [[package]]
 name = "axvora-tenancy"
-version = "0.2.2"
-source = "git+https://github.com/axvora-rs/identity?rev=bc8cac066ac6e2ea5967526843300674ef1be7d3#bc8cac066ac6e2ea5967526843300674ef1be7d3"
+version = "0.2.3"
+source = "git+https://github.com/axvora-rs/identity?rev=8f1be448eaaee9d76d6d4934eb87336d78a5c371#8f1be448eaaee9d76d6d4934eb87336d78a5c371"
 dependencies = [
  "serde",
  "serde_json",

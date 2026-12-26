@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-26
+
+Engineering quality & release checkpoint. Patch-line candidate on top of published `0.2.2`.
+
+### Added
+
+- Lease-fenced claim cancellation (`cancel_claim` / `cancel_claim_for_tenant`)
+  on memory and SQL job queues; stale, forged or expired claims return
+  `LeaseLost`. Configured job attempts are bounded by `MAX_JOB_ATTEMPTS`.
+
+### Fixed
+
+- Outbox flush and Redis dead-letter replay now document at-least-once
+  semantics explicitly.
+
+### SemVer
+
+- `cargo semver-checks` vs published `0.2.2`: pass (additive trait methods
+  only).
+
 ## [0.2.2] - 2026-12-24
 
 Foundation Consolidation & Developer Adoption. Packages remain `axvora-jobs`, `axvora-messaging`.
